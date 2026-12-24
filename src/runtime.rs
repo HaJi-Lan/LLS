@@ -27,6 +27,7 @@ pub struct RunEvent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunEventKind {
     Status(String),
+    Warning(String),
     Finished(String),
     Failed(String),
 }
@@ -119,6 +120,11 @@ impl RunRegistry {
                 continue;
             }
             if let Some(terminal) = worker.terminal.take() {
+                for kind in worker.events.try_iter() {
+                    if matches!(kind, RunEventKind::Status(_) | RunEventKind::Warning(_)) {
+                        events.push(RunEvent { profile_id, kind });
+                    }
+                }
                 events.push(RunEvent {
                     profile_id,
                     kind: terminal,
@@ -153,6 +159,30 @@ impl RunRegistry {
 
     pub fn is_running(&self, profile_id: u64) -> bool {
         self.workers.contains_key(&profile_id)
+    }
+
+    pub fn shutdown(&mut self) -> Vec<RunEvent> {
+        let mut events = Vec::new();
+        for (profile_id, worker) in self.workers.drain() {
+            worker.cancellation.store(true, Ordering::Release);
+            let mut terminal = worker.terminal;
+            for kind in worker.events.try_iter() {
+                match kind {
+                    RunEventKind::Status(_) | RunEventKind::Warning(_) => {
+                        events.push(RunEvent { profile_id, kind });
+                    }
+                    _ => {
+                        terminal.get_or_insert(kind);
+                    }
+                }
+            }
+            events.push(RunEvent {
+                profile_id,
+                kind: terminal
+                    .unwrap_or_else(|| RunEventKind::Finished("面板关闭，任务已中断".into())),
+            });
+        }
+        events
     }
 }
 
@@ -195,6 +225,9 @@ fn monitor(
     let cancelled = || cancellation.load(Ordering::Acquire);
     let log = |text| {
         let _ = events.send(RunEventKind::Status(text));
+    };
+    let warn = |text| {
+        let _ = events.send(RunEventKind::Warning(text));
     };
     if cancelled() {
         return Ok(());
@@ -250,7 +283,7 @@ fn monitor(
         if let Some(alert) = emergency::network(&gray) {
             if alert == NetworkAlert::Temporary && config.when_network_abnormal == "wait_10s" {
                 if previous_network != Some(alert) {
-                    log("检测到网络异常，等待 10 秒后复查".into());
+                    warn("检测到网络异常，等待 10 秒后复查".into());
                 }
             } else {
                 if last_restart
@@ -258,7 +291,7 @@ fn monitor(
                 {
                     return Err("重启后仍出现网络错误，请检查游戏连接".into());
                 }
-                log("检测到网络故障，正在重启游戏".into());
+                warn("检测到网络故障，正在重启游戏".into());
                 if cancelled() {
                     break;
                 }

@@ -427,11 +427,7 @@ impl SoulRun {
             .orochi
             .as_ref()
             .is_some_and(|orochi| orochi.time_limit(now));
-        if let Battle::InProgress {
-            mut counted,
-            outcome,
-        } = self.battle
-        {
+        if let Battle::InProgress { counted, outcome } = self.battle {
             let mut returned =
                 at_dungeon || ((member || captain) && (courtyard || find("explore").is_some()));
             if let Some(room) = self.leader.as_ref().filter(|_| captain || member) {
@@ -458,19 +454,18 @@ impl SoulRun {
                 returned |= in_room || room.on_team_page(frame);
             }
             if returned {
-                if let Some(raid) = &mut self.raid {
-                    if let Some(won) = outcome {
-                        counted &= raid.record(won);
-                    }
-                }
+                let outcome = outcome.ok_or("已返回副本页面，但未识别到本场战斗结算")?;
+                let retreat = self.raid.as_mut().and_then(|raid| raid.record(outcome));
                 if matches!(self.dungeon, Dungeon::Goryou(_)) {
                     self.tickets.previous = self.outstanding_ticket.take();
                 }
                 if let Some(bondling) = &mut self.bondling {
                     bondling.after_battle();
                 }
-                let outcome = outcome.ok_or("已返回副本页面，但未识别到本场战斗结算")?;
-                let progress = self.record_settlement(counted, outcome, now);
+                let progress = self.record_settlement(counted && retreat.is_none(), outcome, now);
+                let progress = retreat.map_or(progress, |attempt| {
+                    format!("个人突破 · 首个结界已撤退 {attempt}/4 次")
+                });
                 return Ok(Action::Progress(progress));
             }
             return Ok(Action::Wait);

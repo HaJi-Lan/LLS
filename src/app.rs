@@ -12,6 +12,7 @@ use crate::connections::manager::{BindingError, ConnectionManager};
 use crate::connections::mumu::MumuAdbBackend;
 use crate::connections::preview::PreviewStream;
 use crate::connections::{discover_all, TargetCandidate, TargetDiscovery, TargetId};
+use crate::logs::{Level, TaskLogs};
 use crate::profiles::ProfileStore;
 use crate::{runtime, tasks, ui};
 
@@ -28,7 +29,8 @@ pub struct LlsApp {
     discovery_receiver: Option<Receiver<crate::connections::DiscoveryReport>>,
     runtime: runtime::RunRegistry,
     status_by_profile: HashMap<u64, String>,
-    log_by_profile: HashMap<u64, Vec<String>>,
+    logs: TaskLogs,
+    log_panel: ui::logs::Panel,
     previews: HashMap<TargetId, egui::TextureHandle>,
     preview_streams: HashMap<TargetId, PreviewStream>,
     message: Option<String>,
@@ -81,7 +83,8 @@ impl LlsApp {
             discovery_receiver: Some(discovery_receiver),
             runtime: runtime::RunRegistry::default(),
             status_by_profile: HashMap::new(),
-            log_by_profile: HashMap::new(),
+            logs: TaskLogs::new(),
+            log_panel: ui::logs::Panel::default(),
             previews: HashMap::new(),
             preview_streams: HashMap::new(),
             message: None,
@@ -302,16 +305,16 @@ impl LlsApp {
             .bound_target(&self.profiles, profile_id)
             .cloned()
         else {
-            self.message = Some("请先为任务配置绑定目标".into());
+            self.report_start_error(profile_id, "请先为任务配置绑定目标".into());
             return;
         };
         if let Err(message) = profile.instances.validate(&profile.task_id) {
-            self.message = Some(message.into());
+            self.report_start_error(profile_id, message.into());
             return;
         }
         if profile.task_id == "soul_run" {
             if let Err(message) = profile.orochi.validate() {
-                self.message = Some(message.into());
+                self.report_start_error(profile_id, message.into());
                 return;
             }
         }
@@ -321,44 +324,67 @@ impl LlsApp {
             .find(|task| task.id == profile.task_id)
             .cloned()
         else {
-            self.message = Some("所选任务不可用".into());
+            self.report_start_error(profile_id, "所选任务不可用".into());
             return;
         };
         let session = match self.connections.connect(&target_id) {
             Ok(session) => session,
             Err(error) => {
-                self.message = Some(error.message);
+                self.report_start_error(profile_id, error.message);
                 return;
             }
         };
         let config = self.global_config.clone();
-        match self.runtime.start(profile.clone(), task, session, config) {
+        match self.runtime.start(profile, task, session, config) {
             Ok(()) => {
                 self.status_by_profile.insert(profile_id, "准备任务".into());
-                self.log_by_profile
-                    .entry(profile_id)
-                    .or_default()
-                    .push(format!("已启动配置：{}", profile.name));
+                self.record_log(profile_id, Level::Info, "任务已启动".into());
                 self.message = None;
             }
-            Err(error) => self.message = Some(format!("无法启动任务：{error:?}")),
+            Err(error) => self.report_start_error(profile_id, format!("无法启动任务：{error:?}")),
         }
+    }
+
+    fn report_start_error(&mut self, profile_id: u64, message: String) {
+        self.message = Some(message.clone());
+        self.status_by_profile.insert(profile_id, message.clone());
+        self.record_log(profile_id, Level::Error, message);
+    }
+
+    fn record_log(&mut self, profile_id: u64, level: Level, message: String) {
+        let Some(profile) = self
+            .profiles
+            .profiles()
+            .iter()
+            .find(|profile| profile.id == profile_id)
+        else {
+            return;
+        };
+        let task = self
+            .task_catalog
+            .iter()
+            .find(|task| task.id == profile.task_id)
+            .map_or(profile.task_id.as_str(), |task| task.name.as_str());
+        self.logs
+            .record(profile_id, &profile.name, task, level, message);
     }
 
     fn poll_runtime(&mut self) {
         for event in self.runtime.poll() {
-            let message = match event.kind {
-                runtime::RunEventKind::Status(message)
-                | runtime::RunEventKind::Finished(message)
-                | runtime::RunEventKind::Failed(message) => message,
-            };
-            self.status_by_profile
-                .insert(event.profile_id, message.clone());
-            self.log_by_profile
-                .entry(event.profile_id)
-                .or_default()
-                .push(message);
+            self.record_event(event);
         }
+    }
+
+    fn record_event(&mut self, event: runtime::RunEvent) {
+        let (level, message) = match event.kind {
+            runtime::RunEventKind::Status(message) => (Level::Info, message),
+            runtime::RunEventKind::Warning(message) => (Level::Warning, message),
+            runtime::RunEventKind::Finished(message) => (Level::Finished, message),
+            runtime::RunEventKind::Failed(message) => (Level::Error, message),
+        };
+        self.status_by_profile
+            .insert(event.profile_id, message.clone());
+        self.record_log(event.profile_id, level, message);
     }
 
     fn selected_running(&self) -> bool {
@@ -417,6 +443,12 @@ fn install_chinese_font(context: &egui::Context) {
 }
 
 impl eframe::App for LlsApp {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        for event in self.runtime.shutdown() {
+            self.record_event(event);
+        }
+    }
+
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_discovery();
         self.poll_runtime();
@@ -493,12 +525,6 @@ impl eframe::App for LlsApp {
             .get(&self.selected_profile_id)
             .map(String::as_str)
             .unwrap_or("就绪");
-        let selected_logs = self
-            .log_by_profile
-            .get(&self.selected_profile_id)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-
         let bound_target_name = profile
             .target
             .as_ref()
@@ -527,7 +553,13 @@ impl eframe::App for LlsApp {
                     ui::shell::detail_tabs(ui, &mut self.detail_tab);
                     match self.detail_tab {
                         ui::shell::DetailTab::Logs => {
-                            ui::logs::show(ui, selected_logs, selected_status, running);
+                            self.log_panel.show(
+                                ui,
+                                &self.logs,
+                                profile.id,
+                                selected_status,
+                                running,
+                            );
                         }
                         ui::shell::DetailTab::Binding => {
                             connection_action = ui::connections::show(

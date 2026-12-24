@@ -130,18 +130,19 @@ impl RaidRun {
         self.zero_seen = false;
     }
 
-    pub(super) fn record(&mut self, won: bool) -> bool {
-        let cancelled = self.retreating && !won;
-        if cancelled {
+    pub(super) fn record(&mut self, won: bool) -> Option<u8> {
+        let retreat = if self.retreating && self.requested_exit && !won {
             self.retreats += 1;
+            Some(self.retreats)
         } else {
-            if self.slot == Some(0) {
+            if self.slot == Some(0) && (won || !self.retreating) {
                 self.retreats = 5;
             }
             self.last_result = Some(won);
-        }
+            None
+        };
         self.reset_round();
-        !cancelled
+        retreat
     }
 
     pub(super) fn retreat(&mut self, frame: &GrayImage, rules: &Templates) -> Option<Action> {
@@ -323,6 +324,27 @@ pub(super) fn ticket(text: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_only_requested_retreats_and_reports_each_one() {
+        let mut raid = RaidRun::new(RaidSettings::default(), false);
+        raid.slot = Some(0);
+        raid.retreating = true;
+        assert_eq!(raid.record(false), None);
+        assert_eq!(raid.retreats, 0);
+        assert_eq!(raid.last_result.take(), Some(false));
+
+        for expected in 1..=4 {
+            raid.slot = Some(0);
+            raid.retreating = true;
+            raid.requested_exit = true;
+            assert_eq!(raid.record(false), Some(expected));
+            assert_eq!(raid.last_result, None);
+        }
+        raid.slot = Some(0);
+        assert_eq!(raid.record(true), None);
+        assert_eq!(raid.last_result, Some(true));
+    }
 
     #[test]
     fn tickets_require_the_raid_capacity() {

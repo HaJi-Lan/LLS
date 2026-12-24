@@ -60,19 +60,23 @@ impl GlobalConfig {
     }
 
     fn default_path() -> Result<PathBuf, std::io::Error> {
-        #[cfg(target_os = "windows")]
-        let directory = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .ok_or_else(|| std::io::Error::other("APPDATA is unavailable"))?;
-
-        #[cfg(not(target_os = "windows"))]
-        let directory = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-            .ok_or_else(|| std::io::Error::other("config directory is unavailable"))?;
-
-        Ok(directory.join("LLS").join("global.json"))
+        Ok(data_directory()?.join("global.json"))
     }
+}
+
+pub(crate) fn data_directory() -> Result<PathBuf, std::io::Error> {
+    #[cfg(target_os = "windows")]
+    let directory = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .ok_or_else(|| std::io::Error::other("APPDATA is unavailable"))?;
+
+    #[cfg(not(target_os = "windows"))]
+    let directory = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .ok_or_else(|| std::io::Error::other("config directory is unavailable"))?;
+
+    Ok(directory.join("LLS"))
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ mod connections;
 mod costume;
 mod emergency;
 mod global_config;
+mod logs;
 mod materials;
 mod ocr;
 mod profiles;
