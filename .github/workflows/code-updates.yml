@@ -1,0 +1,65 @@
+name: Publish code update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - LICENSE
+      - scripts/package-release.ps1
+      - .github/workflows/code-updates.yml
+  workflow_dispatch:
+
+concurrency:
+  group: code-updates-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and stage the Windows package
+        shell: pwsh
+        env:
+          LLS_BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Windows target setup failed' }
+          ./scripts/package-release.ps1
+          $metadata = cargo metadata --locked --no-deps --format-version 1
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the package version' }
+          $version = ($metadata | ConvertFrom-Json).packages[0].version
+          $updateDir = New-Item -ItemType Directory -Path "site/builds/$env:LLS_BUILD_COMMIT" -Force
+          $package = Copy-Item -LiteralPath 'target/x86_64-pc-windows-msvc/release/LLS-windows-x64.zip' -Destination $updateDir.FullName -PassThru
+          @{
+            commit = $env:LLS_BUILD_COMMIT
+            version = $version
+            size = $package.Length
+            sha256 = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json -Compress | Set-Content -LiteralPath 'site/latest.json' -Encoding utf8NoBOM
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the code update package
+        id: deployment
+        uses: actions/deploy-pages@v4

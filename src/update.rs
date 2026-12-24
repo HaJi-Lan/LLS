@@ -15,6 +15,9 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR},
 };
 
+mod source;
+pub use source::{check as check_source, SourceStatus};
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPOSITORY: &str = "HaJi-Lan/LLS";
 const PACKAGE: &str = "LLS-windows-x64.zip";
@@ -86,7 +89,7 @@ fn version(tag: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(parsed)
 }
 
-pub fn check() -> Result<Option<Update>, String> {
+fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<Option<T>, String> {
     let output = curl()?
         .args([
             "--max-time",
@@ -98,9 +101,7 @@ pub fn check() -> Result<Option<Update>, String> {
             "--header",
             "Accept: application/vnd.github+json",
         ])
-        .arg(format!(
-            "https://api.github.com/repos/{REPOSITORY}/releases/latest"
-        ))
+        .arg(url)
         .output()
         .map_err(|error| format!("无法启动 Windows curl：{error}"))?;
     if !output.status.success() {
@@ -112,11 +113,20 @@ pub fn check() -> Result<Option<Update>, String> {
     let response = String::from_utf8_lossy(&output.stdout);
     let (body, status) = response.rsplit_once('\n').ok_or("GitHub 响应缺少状态码")?;
     match status {
-        "404" => return Err("GitHub 暂无可读取的正式 Release。".into()),
+        "404" => return Ok(None),
         "200" => {}
         _ => return Err(format!("GitHub 返回 HTTP {status}")),
     }
-    let release: Release = serde_json::from_str(body).map_err(|error| error.to_string())?;
+    serde_json::from_str(body)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+pub fn check_release() -> Result<Option<Update>, String> {
+    let release = get_json(&format!(
+        "https://api.github.com/repos/{REPOSITORY}/releases/latest"
+    ))?
+    .ok_or("GitHub 暂无可读取的正式 Release。")?;
     update_from_release(release)
 }
 
@@ -135,20 +145,32 @@ fn update_from_release(release: Release) -> Result<Option<Update>, String> {
         .digest
         .as_deref()
         .and_then(|digest| digest.strip_prefix("sha256:"))
-        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or("更新包缺少 GitHub SHA-256 摘要")?;
-    if !(1..=MAX_PACKAGE).contains(&asset.size) {
-        return Err("更新包大小超出支持范围".into());
-    }
-    Ok(Some(Update {
-        url: format!(
+    checked_update(
+        release.tag_name.clone(),
+        format!(
             "https://github.com/{REPOSITORY}/releases/download/{}/{PACKAGE}",
             release.tag_name
         ),
-        version: release.tag_name,
-        size: asset.size,
-        sha256: sha256.to_ascii_lowercase(),
-    }))
+        asset.size,
+        sha256,
+    )
+    .map(Some)
+}
+
+fn checked_update(version: String, url: String, size: u64, digest: &str) -> Result<Update, String> {
+    if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("更新包的 SHA-256 摘要无效".into());
+    }
+    if !(1..=MAX_PACKAGE).contains(&size) {
+        return Err("更新包大小超出支持范围".into());
+    }
+    Ok(Update {
+        version,
+        url,
+        size,
+        sha256: digest.to_ascii_lowercase(),
+    })
 }
 
 pub enum DownloadSource {
@@ -186,6 +208,11 @@ pub fn download(
         .tempdir_in(root)
         .map_err(|error| format!("无法创建更新目录：{error}"))?;
     let package = stage.path().join(PACKAGE);
+    let mirror = if update.url.starts_with("https://github.com/") {
+        mirror
+    } else {
+        ""
+    };
     let source = fetch_package(&package, update, mirror, |url| {
         download_file(url, &package, update.size)
     })?;

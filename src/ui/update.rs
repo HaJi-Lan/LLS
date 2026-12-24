@@ -6,7 +6,7 @@ use std::{
 use eframe::egui;
 
 use super::theme;
-use crate::update::{self, DownloadSource, Update};
+use crate::update::{self, DownloadSource, SourceStatus, Update};
 
 #[derive(Default)]
 pub struct Panel {
@@ -17,7 +17,8 @@ pub struct Panel {
 }
 
 enum Outcome {
-    Checked(Option<Update>),
+    SourceChecked(SourceStatus),
+    ReleaseChecked(Option<Update>),
     Downloaded(tempfile::TempDir, DownloadSource),
 }
 
@@ -45,7 +46,8 @@ impl Panel {
             if let Some(result) = result {
                 self.pending = None;
                 self.status = match result {
-                    Ok(Outcome::Checked(Some(update))) => {
+                    Ok(Outcome::SourceChecked(SourceStatus::Available(update)))
+                    | Ok(Outcome::ReleaseChecked(Some(update))) => {
                         let status = format!(
                             "发现新版 {}，更新包 {:.1} MB。",
                             update.version,
@@ -54,7 +56,13 @@ impl Panel {
                         self.available = Some(update);
                         status
                     }
-                    Ok(Outcome::Checked(None)) => "当前已经是最新正式版本。".into(),
+                    Ok(Outcome::SourceChecked(SourceStatus::Unchanged)) => {
+                        "GitHub 上的程序源码和素材与当前构建一致。".into()
+                    }
+                    Ok(Outcome::SourceChecked(SourceStatus::WaitingForBuild)) => {
+                        "检测到源码或素材变更，更新包尚未就绪。".into()
+                    }
+                    Ok(Outcome::ReleaseChecked(None)) => "当前已经是最新正式版本。".into(),
                     Ok(Outcome::Downloaded(stage, source)) => {
                         self.ready = Some(stage);
                         match source {
@@ -83,7 +91,7 @@ impl Panel {
                         .hint_text("https://mirror.example.com"),
                 )
                 .changed();
-            ui.weak("填写支持拼接 GitHub 下载链接的 HTTPS 镜像前缀。留空时从 GitHub 下载。");
+            ui.weak("镜像用于正式版更新包。代码更新包从 GitHub Pages 下载。");
             if !self.status.is_empty() {
                 ui.label(&self.status);
             }
@@ -111,8 +119,13 @@ impl Panel {
                 }
                 if ui.button("检查更新").clicked() {
                     self.available = None;
+                    self.start("正在比较 GitHub 源码和素材…", || {
+                        update::check_source().map(Outcome::SourceChecked)
+                    });
+                } else if ui.button("检查正式版").clicked() {
+                    self.available = None;
                     self.start("正在检查 GitHub Release…", || {
-                        update::check().map(Outcome::Checked)
+                        update::check_release().map(Outcome::ReleaseChecked)
                     });
                 } else if self.available.is_some() && ui.button("下载更新").clicked() {
                     let update = self.available.clone().expect("update is available");
