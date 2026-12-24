@@ -212,6 +212,8 @@ impl SoulRun {
         }
         if matches!(dungeon, Dungeon::Exploration) || cycle.is_some() {
             templates.extend(include_str!("../../assets/tasks/exploration-rules.json"))?;
+        }
+        if matches!(dungeon, Dungeon::Raid | Dungeon::Exploration) || cycle.is_some() {
             templates.extend(include_str!(
                 "../../assets/tasks/common/battle-control-rules.json"
             ))?;
@@ -323,6 +325,9 @@ impl SoulRun {
         let waiting_for_team = self.battle == Battle::Ready
             && (member || (captain && self.leader.as_ref().is_some_and(Leader::active)));
         if now >= self.deadline && !waiting_for_team && self.stop_reason.is_none() {
+            if self.raid.as_ref().is_some_and(RaidRun::is_retreating) {
+                return Err("个人突破退四超时，未确认撤退结果，任务已停止".into());
+            }
             let message = "等待副本界面或战斗结算超时，请检查游戏画面和装饰配置";
             if self
                 .orochi
@@ -378,11 +383,11 @@ impl SoulRun {
         }
         if self.battle != Battle::Ready {
             if let Some(raid) = &mut self.raid {
-                if let Some(action) = raid.retreat(frame, &self.templates) {
+                let allow_ready =
+                    self.deadline.saturating_duration_since(now) <= Duration::from_secs(40);
+                if let Some(action) = raid.retreat(frame, &self.templates, now, allow_ready) {
                     if matches!(action, Action::Click(_)) {
-                        self.enter_battle(None);
-                        self.deadline = self.deadline.min(now + Duration::from_secs(45));
-                        return Ok(self.delay_action(action, Duration::from_secs(3)));
+                        return Ok(self.delay_action(action, Duration::from_millis(450)));
                     }
                 }
             }
@@ -674,6 +679,13 @@ impl SoulRun {
                 Dungeon::Raid => {
                     let raid = self.raid.as_mut().unwrap();
                     match raid.step(frame, &self.templates, &mut read)? {
+                        RaidAction::Start(point) if raid.is_retreating() => {
+                            if self.battle != Battle::Starting {
+                                self.battle = Battle::Starting;
+                                self.deadline = now + Duration::from_secs(45);
+                            }
+                            return Ok(self.click(point, Duration::from_millis(500)));
+                        }
                         RaidAction::Start(point) => Some(point),
                         RaidAction::Input(Action::Done(reason)) => {
                             self.cycle_switch = raid.depleted;
@@ -898,7 +910,9 @@ impl SoulRun {
         let (counted, outcome) = match self.battle {
             Battle::InProgress { counted, outcome } => (counted, result.or(outcome)),
             previous => {
-                self.deadline = Instant::now() + Duration::from_secs(600);
+                if !self.raid.as_ref().is_some_and(RaidRun::is_retreating) {
+                    self.deadline = Instant::now() + Duration::from_secs(600);
+                }
                 (previous == Battle::Starting, result)
             }
         };
@@ -1179,6 +1193,81 @@ mod tests {
             assert!(run.templates.0.contains_key(expected), "{task}");
             assert!(run.templates.0.contains_key("main_explore"), "{task}");
         }
+    }
+
+    #[test]
+    fn raid_retreats_from_first_slot_four_times_before_fighting_normally() {
+        use crate::ocr::TextLine;
+
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let mut run = SoulRun::with_instances(
+            "raid",
+            SougenbiStage::default(),
+            30,
+            &config,
+            &BattleTaskSettings::default(),
+            &InstanceSettings::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let list = draw(
+            &run,
+            &[
+                ("rr_person", 1203, 236),
+                ("medal_5", 240, 198),
+                ("medal_1", 570, 190),
+            ],
+        );
+        let selected = draw(&run, &[("rr_person", 1203, 236), ("fire", 380, 220)]);
+        let battle = draw(
+            &run,
+            &[("raid_battle_info_11", 295, 16), ("raid_exit_11", 20, 18)],
+        );
+        let confirm = draw(&run, &[("ui_confirm_samll", 570, 400)]);
+        let defeat = draw(&run, &[("false", 413, 124)]);
+        let higher_medal_elsewhere = draw(
+            &run,
+            &[
+                ("rr_person", 1203, 236),
+                ("medal_1", 240, 198),
+                ("medal_5", 570, 190),
+            ],
+        );
+        let mut tickets = |_: &RgbImage, _: ReadMode| {
+            Ok(vec![TextLine {
+                text: "10/30".into(),
+                center: Point { x: 40, y: 20 },
+            }])
+        };
+        assert!(matches!(
+            run.step(&higher_medal_elsewhere, &costumes, &mut tickets),
+            Ok(Action::Click(Point { x: 684, y: 205 }))
+        ));
+        run.raid.as_mut().unwrap().reset_round();
+        let mut step = |frame| {
+            run.next_input = Instant::now();
+            run.step(frame, &costumes, &mut tickets).unwrap()
+        };
+        for attempt in 1..=4 {
+            assert!(matches!(
+                step(&list),
+                Action::Click(Point { x: 347, y: 207 })
+            ));
+            assert!(matches!(step(&selected), Action::Click(_)));
+            assert!(matches!(step(&battle), Action::Click(point) if point.x < 60));
+            assert!(matches!(step(&confirm), Action::Click(_)));
+            assert!(matches!(step(&defeat), Action::Click(_)));
+            assert!(matches!(step(&list), Action::Progress(message)
+                if message.contains(&format!("已撤退 {attempt}/4 次"))));
+        }
+        assert!(matches!(
+            step(&list),
+            Action::Click(Point { x: 347, y: 207 })
+        ));
+        assert!(matches!(step(&selected), Action::Click(_)));
+        assert!(matches!(step(&battle), Action::Wait));
+        assert_eq!(run.completed, 0);
     }
 
     #[test]

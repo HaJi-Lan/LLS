@@ -296,6 +296,18 @@
     "threshold": 0.8,
     "masked": false
   },
+  "raid_battle_info_11": {
+    "path": "common/Component/CostumeBattle/battle11/battle11_battle_info_11.png",
+    "search": [280, 0, 80, 70],
+    "threshold": 0.9,
+    "masked": false
+  },
+  "raid_exit_11": {
+    "path": "common/Component/CostumeBattle/battle11/battle11_exit_11.png",
+    "search": [0, 0, 75, 70],
+    "threshold": 0.9,
+    "masked": false
+  },
   "lost_slot": {
     "path": "RyouToppa/dev/loser_sign_1.png",
     "search": [

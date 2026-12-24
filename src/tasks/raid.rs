@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use image::GrayImage;
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +21,10 @@ const SLOTS: [[u32; 4]; 9] = [
     [233, 416, 236, 121],
     [567, 413, 230, 124],
     [900, 418, 222, 116],
+];
+const RETREAT_LIMIT: u8 = 4;
+const MEDALS: [&str; 6] = [
+    "medal_0", "medal_1", "medal_2", "medal_3", "medal_4", "medal_5",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +93,7 @@ pub(super) struct RaidRun {
     retreating: bool,
     requested_exit: bool,
     confirmed_exit: u8,
+    last_confirm: Option<Instant>,
     last_result: Option<bool>,
     refresh_requested: bool,
     samples: u8,
@@ -113,6 +120,7 @@ impl RaidRun {
             retreating: false,
             requested_exit: false,
             confirmed_exit: 0,
+            last_confirm: None,
             last_result: None,
             refresh_requested: false,
             samples: 0,
@@ -126,17 +134,26 @@ impl RaidRun {
         self.retreating = false;
         self.requested_exit = false;
         self.confirmed_exit = 0;
+        self.last_confirm = None;
         self.samples = 0;
         self.zero_seen = false;
     }
 
+    pub(super) fn is_retreating(&self) -> bool {
+        self.retreating
+    }
+
+    fn confirmed_retreat(&self) -> bool {
+        self.retreating && self.requested_exit && self.confirmed_exit > 0
+    }
+
     pub(super) fn record(&mut self, won: bool) -> Option<u8> {
-        let retreat = if self.retreating && self.requested_exit && !won {
+        let retreat = if self.confirmed_retreat() && !won {
             self.retreats += 1;
             Some(self.retreats)
         } else {
             if self.slot == Some(0) && (won || !self.retreating) {
-                self.retreats = 5;
+                self.retreats = RETREAT_LIMIT + 1;
             }
             self.last_result = Some(won);
             None
@@ -145,21 +162,51 @@ impl RaidRun {
         retreat
     }
 
-    pub(super) fn retreat(&mut self, frame: &GrayImage, rules: &Templates) -> Option<Action> {
+    pub(super) fn retreat(
+        &mut self,
+        frame: &GrayImage,
+        rules: &Templates,
+        now: Instant,
+        allow_ready: bool,
+    ) -> Option<Action> {
         if !self.retreating {
             return None;
         }
         let find = |key| rules.find(frame, key);
         if self.requested_exit {
-            if self.confirmed_exit < 2 {
+            if self.confirmed_exit < 2
+                && self
+                    .last_confirm
+                    .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(3))
+            {
                 if let Some(point) = find("ui_confirm").or_else(|| find("ui_confirm_samll")) {
                     self.confirmed_exit += 1;
+                    self.last_confirm = Some(now);
                     return Some(Action::Click(point));
                 }
             }
-        } else if let Some(point) = find("exit") {
-            self.requested_exit = true;
-            return Some(Action::Click(point));
+        } else if find("rr_person").is_none()
+            && find("ui_confirm")
+                .or_else(|| find("ui_confirm_samll"))
+                .is_none()
+        {
+            if let Some(point) = find("exit").or_else(|| {
+                find("raid_battle_info_11")?;
+                find("raid_exit_11")
+            }) {
+                self.requested_exit = true;
+                return Some(Action::Click(point));
+            }
+            if let Some(point) = find("disable_7days_diff_soul")
+                .or_else(|| find("confirm_close_diff_soul"))
+                .or_else(|| {
+                    (!self.settings.common.battle.lock_team || allow_ready)
+                        .then(|| find("prepare_highlight"))
+                        .flatten()
+                })
+            {
+                return Some(Action::Click(point));
+            }
         }
         Some(Action::Wait)
     }
@@ -206,7 +253,8 @@ impl RaidRun {
         }
         if let Some(slot) = self.slot {
             if let Some(point) = find("fire") {
-                self.retreating = slot == 0 && self.settings.retreat_four && self.retreats < 4;
+                self.retreating =
+                    slot == 0 && self.settings.retreat_four && self.retreats < RETREAT_LIMIT;
                 return Ok(RaidAction::Start(point));
             }
             return input(Action::Click(center(SLOTS[slot])));
@@ -247,25 +295,19 @@ impl RaidRun {
         if lost && self.settings.on_failure == OnFailure::Exit {
             return input(Action::Done("战败后退出个人突破".into()));
         }
-        if (lost && self.settings.on_failure == OnFailure::Refresh)
-            || (self.settings.refresh_three && find("rr_three").is_some())
-        {
+        if lost && self.settings.on_failure == OnFailure::Refresh {
             return self.refresh(find("fresh"));
         }
-        if self.settings.retreat_four && (1..=4).contains(&self.retreats) {
+        if self.settings.retreat_four && (1..=RETREAT_LIMIT).contains(&self.retreats) {
             self.slot = Some(0);
             return input(Action::Click(center(SLOTS[0])));
         }
+        if self.settings.refresh_three && find("rr_three").is_some() {
+            return self.refresh(find("fresh"));
+        }
         let frog = find("frog_medal").is_some();
         for &medal in &self.order {
-            let key = match medal {
-                0 => "medal_0",
-                1 => "medal_1",
-                2 => "medal_2",
-                3 => "medal_3",
-                4 => "medal_4",
-                _ => "medal_5",
-            };
+            let key = MEDALS[usize::from(medal)];
             for (slot, area) in SLOTS.into_iter().enumerate() {
                 if self.settings.on_failure == OnFailure::Continue
                     && !(slot == 0 && self.retreats > 0)
@@ -330,6 +372,7 @@ mod tests {
         let mut raid = RaidRun::new(RaidSettings::default(), false);
         raid.slot = Some(0);
         raid.retreating = true;
+        raid.requested_exit = true;
         assert_eq!(raid.record(false), None);
         assert_eq!(raid.retreats, 0);
         assert_eq!(raid.last_result.take(), Some(false));
@@ -338,6 +381,7 @@ mod tests {
             raid.slot = Some(0);
             raid.retreating = true;
             raid.requested_exit = true;
+            raid.confirmed_exit = 1;
             assert_eq!(raid.record(false), Some(expected));
             assert_eq!(raid.last_result, None);
         }
