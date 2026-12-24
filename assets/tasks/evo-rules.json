@@ -1,0 +1,123 @@
+{
+  "fire_kirin": {
+    "path": "EvoZone/o/o_fire_kirin.png",
+    "search": [
+      104,
+      120,
+      217,
+      325
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "form_team": {
+    "path": "EvoZone/o/o_form_team.png",
+    "search": [
+      916,
+      572,
+      156,
+      130
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "evozone_lock": {
+    "path": "EvoZone/o/o_evozone_lock.png",
+    "search": [
+      613,
+      614,
+      155,
+      91
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "evozone_unlock": {
+    "path": "EvoZone/o/o_evozone_unlock.png",
+    "search": [
+      609,
+      623,
+      170,
+      89
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "evozone_fire": {
+    "path": "EvoZone/o/o_evozone_fire.png",
+    "search": [
+      1127,
+      568,
+      131,
+      124
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "pet_present": {
+    "path": "EvoZone/o/o_pet_present.png",
+    "search": [
+      873,
+      184,
+      62,
+      147
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "wind_kirin": {
+    "path": "EvoZone/o/o_wind_kirin.png",
+    "search": [
+      423,
+      116,
+      201,
+      250
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "water_kirin": {
+    "path": "EvoZone/o/o_water_kirin.png",
+    "search": [
+      728,
+      115,
+      201,
+      342
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "lightning_kirin": {
+    "path": "EvoZone/o/o_lightning_kirin.png",
+    "search": [
+      1016,
+      99,
+      218,
+      270
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exploration_goto_awake_zone": {
+    "path": "common/GameUi/page/page_exploration_goto_awake_zone.png",
+    "search": [
+      33,
+      619,
+      1150,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "check_awake": {
+    "path": "common/GameUi/page/page_check_awake.png",
+    "search": [
+      115,
+      521,
+      201,
+      120
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

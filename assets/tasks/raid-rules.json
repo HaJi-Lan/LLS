@@ -1,0 +1,310 @@
+{
+  "realm_raid": {
+    "path": "RealmRaid/res/res_realm_raid.png",
+    "search": [
+      246,
+      628,
+      63,
+      64
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "medal_5": {
+    "path": "RealmRaid/res/res_medal_5.png",
+    "search": [
+      216,
+      187,
+      919,
+      364
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "medal_4": {
+    "path": "RealmRaid/res/res_medal_4.png",
+    "search": [
+      228,
+      178,
+      899,
+      362
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "medal_3": {
+    "path": "RealmRaid/res/res_medal_3.png",
+    "search": [
+      229,
+      189,
+      894,
+      345
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "medal_2": {
+    "path": "RealmRaid/res/res_medal_2.png",
+    "search": [
+      217,
+      193,
+      923,
+      354
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "medal_1": {
+    "path": "RealmRaid/res/res_medal_1.png",
+    "search": [
+      237,
+      198,
+      892,
+      336
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "medal_0": {
+    "path": "RealmRaid/res/res_medal_0.png",
+    "search": [
+      231,
+      200,
+      898,
+      336
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "back_red": {
+    "path": "RealmRaid/res/res_back_red.png",
+    "search": [
+      1178,
+      101,
+      57,
+      64
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "unlock": {
+    "path": "RealmRaid/res/res_unlock.png",
+    "search": [
+      818,
+      579,
+      38,
+      42
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "lock": {
+    "path": "RealmRaid/res/res_lock.png",
+    "search": [
+      818,
+      579,
+      36,
+      41
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "fresh": {
+    "path": "RealmRaid/res/res_fresh.png",
+    "search": [
+      957,
+      564,
+      182,
+      66
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "shikigami": {
+    "path": "RealmRaid/res/res_shikigami.png",
+    "search": [
+      1206,
+      608,
+      54,
+      51
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "fire": {
+    "path": "RealmRaid/res/res_fire.png",
+    "search": [
+      140,
+      129,
+      1024,
+      584
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "soul_raid": {
+    "path": "RealmRaid/res/res_soul_raid.png",
+    "search": [
+      577,
+      502,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "unlock_2": {
+    "path": "RealmRaid/res/res_unlock_2.png",
+    "search": [
+      1002,
+      643,
+      30,
+      41
+    ],
+    "threshold": 0.9,
+    "masked": false
+  },
+  "lock_2": {
+    "path": "RealmRaid/res/res_lock_2.png",
+    "search": [
+      1002,
+      645,
+      34,
+      38
+    ],
+    "threshold": 0.9,
+    "masked": false
+  },
+  "medal_5_frog": {
+    "path": "RealmRaid/res/res_medal_5_frog.png",
+    "search": [
+      189,
+      182,
+      967,
+      376
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "medal_3_2": {
+    "path": "RealmRaid/res/res_medal_3_2.png",
+    "search": [
+      575,
+      489,
+      188,
+      32
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "medal_3_3": {
+    "path": "RealmRaid/res/res_medal_3_3.png",
+    "search": [
+      902,
+      479,
+      201,
+      50
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "frog_medal": {
+    "path": "RealmRaid/res/res_frog_medal.png",
+    "search": [
+      912,
+      12,
+      32,
+      35
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "rr_three": {
+    "path": "RealmRaid/res/res_rr_three.png",
+    "search": [
+      346,
+      584,
+      42,
+      44
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "frog_raid": {
+    "path": "RealmRaid/res/res_frog_raid.png",
+    "search": [
+      511,
+      301,
+      282,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "rr_person": {
+    "path": "RealmRaid/res/res_rr_person.png",
+    "search": [
+      1203,
+      236,
+      56,
+      155
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exploration_goto_realm_raid": {
+    "path": "common/GameUi/page/page_exploration_goto_realm_raid.png",
+    "search": [
+      33,
+      619,
+      1150,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_confirm": {
+    "path": "common/GlobalGame/ui/ui_ui_confirm.png",
+    "search": [
+      643,
+      345,
+      231,
+      320
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_back_red": {
+    "path": "common/GlobalGame/ui/ui_ui_back_red.png",
+    "search": [
+      877,
+      15,
+      383,
+      254
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_confirm_samll": {
+    "path": "common/GlobalGame/ui/ui_ui_confirm_samll.png",
+    "search": [
+      558,
+      380,
+      265,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "lost_slot": {
+    "path": "RyouToppa/dev/loser_sign_1.png",
+    "search": [
+      386,
+      143,
+      86,
+      64
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

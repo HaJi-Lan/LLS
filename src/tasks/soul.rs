@@ -1,0 +1,1365 @@
+use std::time::{Duration, Instant};
+
+use image::{imageops, GrayImage, RgbImage};
+
+use super::{
+    bondling::BondlingRun,
+    common::battle::{settlement, BattleControl},
+    common::invite::{BattleTaskSettings, Leader, RoomAction, TeamMode},
+    common::templates::Templates,
+    exploration::{ExplorationRun, ExploreAction},
+    goryou::{goryou_stage, TicketCheck},
+    instances::{self, InstanceSettings},
+    raid::{RaidAction, RaidRun},
+    SougenbiStage,
+};
+use crate::connections::Point;
+use crate::ocr::{ReadMode, TextLine};
+use crate::{costume::CostumeDetector, global_config::GlobalConfig};
+
+#[derive(Clone, Copy)]
+enum Dungeon {
+    Orochi,
+    Sougenbi(SougenbiStage),
+    Bondling,
+    Evo(u8),
+    Goryou(Point),
+    Raid,
+    Exploration,
+}
+
+impl Dungeon {
+    fn page(self) -> &'static [&'static str] {
+        match self {
+            Self::Orochi => &[
+                "orochi_check_10",
+                "orochi_check_11",
+                "orochi_check_12",
+                "orochi_check_13",
+            ],
+            Self::Sougenbi(_) => &["sougenbi_check_sougenbi"],
+            Self::Bondling => &["bf_store", "ball_fire"],
+            Self::Evo(_) => &["evozone_fire"],
+            Self::Goryou(_) => &["gr_fire"],
+            Self::Raid => &["rr_person", "back_red"],
+            Self::Exploration => &[],
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Battle {
+    Ready,
+    Starting,
+    InProgress {
+        counted: bool,
+        outcome: Option<bool>,
+    },
+}
+
+use super::common::Action;
+
+pub struct SoulRun {
+    dungeon: Dungeon,
+    templates: Templates,
+    battle_skin: String,
+    courtyard_skin: String,
+    reward_skin: String,
+    battle: Battle,
+    deadline: Instant,
+    next_input: Instant,
+    limit: u32,
+    completed: u32,
+    wins: u32,
+    ticket_failures: u8,
+    leader: Option<Leader>,
+    orochi: Option<BattleControl>,
+    stop_reason: Option<String>,
+    stop_failed: bool,
+    cleanup_deadline: Option<Instant>,
+    exited_room: bool,
+    bondling: Option<BondlingRun>,
+    tickets: TicketCheck,
+    outstanding_ticket: Option<u32>,
+    goryou_entry: bool,
+    raid: Option<RaidRun>,
+    exploration: Option<ExplorationRun>,
+    cycle: Option<ScrollCycle>,
+    cycle_ends: bool,
+    cycle_switch: bool,
+    phase_completed: u32,
+    exploring_fight: Option<(Point, &'static str)>,
+}
+
+struct ScrollCycle {
+    settings: InstanceSettings,
+    until: Instant,
+}
+
+impl SoulRun {
+    #[cfg(test)]
+    pub fn new(
+        task: &str,
+        stage: SougenbiStage,
+        limit: u32,
+        config: &GlobalConfig,
+        orochi: &BattleTaskSettings,
+    ) -> Result<Option<Self>, String> {
+        Self::with_instances(
+            task,
+            stage,
+            limit,
+            config,
+            orochi,
+            &InstanceSettings::default(),
+        )
+    }
+
+    pub fn with_instances(
+        task: &str,
+        stage: SougenbiStage,
+        limit: u32,
+        config: &GlobalConfig,
+        orochi: &BattleTaskSettings,
+        settings: &InstanceSettings,
+    ) -> Result<Option<Self>, String> {
+        settings.validate(task)?;
+        let dungeon = match task {
+            "soul_run" => Dungeon::Orochi,
+            "sougenbi" => Dungeon::Sougenbi(stage),
+            "bondling" => Dungeon::Bondling,
+            "evo" => Dungeon::Evo(settings.evo.stage),
+            "goryou" => Dungeon::Goryou(goryou_stage(settings.goryou.stage)),
+            "raid" => Dungeon::Raid,
+            "exploration" => Dungeon::Exploration,
+            "scrolls" if settings.scrolls.start_with_raid => Dungeon::Raid,
+            "scrolls" => Dungeon::Exploration,
+            _ => return Ok(None),
+        };
+        let bondling = matches!(dungeon, Dungeon::Bondling)
+            .then(|| BondlingRun::new(settings.bondling.clone(), limit));
+        let active_task = match dungeon {
+            Dungeon::Raid => "raid",
+            Dungeon::Exploration => "exploration",
+            _ => task,
+        };
+        let mut control = settings.common(active_task).unwrap_or(orochi).clone();
+        if task == "scrolls" {
+            control.dungeon.limit_time = false;
+            if matches!(dungeon, Dungeon::Exploration) {
+                control.dungeon.limit_count = false;
+            }
+        }
+        let cycle = (task == "scrolls").then(|| ScrollCycle {
+            settings: settings.clone(),
+            until: Instant::now() + Duration::from_secs(u64::from(settings.scrolls.minutes) * 60),
+        });
+        if let Some(bondling) = &bondling {
+            bondling.configure(&mut control);
+        }
+        let controlled = !matches!(dungeon, Dungeon::Sougenbi(_));
+        let leader = controlled
+            .then(|| {
+                if matches!(dungeon, Dungeon::Bondling) {
+                    Leader::two_player(control.invite.clone())
+                } else if matches!(dungeon, Dungeon::Exploration) {
+                    Leader::exploration(control.invite.clone())
+                } else {
+                    Leader::new(control.invite.clone())
+                }
+            })
+            .transpose()?;
+        let limit = if matches!(dungeon, Dungeon::Raid) {
+            settings.raid.max_battles
+        } else if controlled && !control.dungeon.limit_count {
+            u32::MAX
+        } else if let Some(bondling) = &bondling {
+            bondling.phase_limit()
+        } else if matches!(dungeon, Dungeon::Exploration) && settings.exploration.max_battles == 0 {
+            u32::MAX
+        } else if matches!(dungeon, Dungeon::Exploration) {
+            settings.exploration.max_battles
+        } else {
+            limit
+        };
+        let orochi = controlled
+            .then(|| {
+                let mut control = BattleControl::new(control)?;
+                control.awake_buff = matches!(dungeon, Dungeon::Evo(_));
+                Ok::<_, String>(control)
+            })
+            .transpose()?;
+        let mut templates = Templates::load(include_str!(
+            "../../assets/tasks/common/navigation-battle-rules.json"
+        ))?;
+        if matches!(dungeon, Dungeon::Orochi | Dungeon::Sougenbi(_)) {
+            templates.extend(include_str!("../../assets/tasks/soul-rules.json"))?;
+        }
+        match dungeon {
+            Dungeon::Bondling => {
+                templates.extend(include_str!("../../assets/tasks/bondling-rules.json"))?
+            }
+            Dungeon::Evo(_) => {
+                templates.extend(include_str!("../../assets/tasks/evo-rules.json"))?
+            }
+            Dungeon::Goryou(_) => {
+                templates.extend(include_str!("../../assets/tasks/goryou-rules.json"))?
+            }
+            _ => {}
+        }
+        if matches!(dungeon, Dungeon::Raid) || cycle.is_some() {
+            templates.extend(include_str!("../../assets/tasks/raid-rules.json"))?;
+        }
+        if matches!(dungeon, Dungeon::Exploration) || cycle.is_some() {
+            templates.extend(include_str!("../../assets/tasks/exploration-rules.json"))?;
+            templates.extend(include_str!(
+                "../../assets/tasks/common/battle-control-rules.json"
+            ))?;
+        }
+        if matches!(dungeon, Dungeon::Exploration) || cycle.is_some() {
+            templates.extend(include_str!("../../assets/tasks/common/invite-rules.json"))?;
+        }
+        Ok(Some(Self {
+            dungeon,
+            templates,
+            battle_skin: suffix(&config.costume_battle, "costume_battle_"),
+            courtyard_skin: suffix(&config.costume_main, "costume_main_"),
+            reward_skin: if controlled {
+                suffix(&config.costume_battle_scene, "costume_battle_scene_")
+            } else {
+                String::new()
+            },
+            battle: Battle::Ready,
+            deadline: Instant::now() + Duration::from_secs(45),
+            next_input: Instant::now(),
+            limit,
+            completed: 0,
+            wins: 0,
+            ticket_failures: 0,
+            leader,
+            orochi,
+            stop_reason: None,
+            stop_failed: false,
+            cleanup_deadline: None,
+            exited_room: false,
+            bondling,
+            tickets: TicketCheck::default(),
+            outstanding_ticket: None,
+            goryou_entry: false,
+            raid: matches!(dungeon, Dungeon::Raid)
+                .then(|| RaidRun::new(settings.raid.clone(), task == "scrolls")),
+            exploration: matches!(dungeon, Dungeon::Exploration).then(|| {
+                ExplorationRun::new(
+                    settings.exploration.clone(),
+                    cycle.as_ref().map(|_| settings.scrolls.ticket_threshold),
+                )
+            }),
+            cycle,
+            cycle_ends: false,
+            cycle_switch: false,
+            phase_completed: 0,
+            exploring_fight: None,
+        }))
+    }
+
+    pub fn recover(&mut self) {
+        // A restart clears any in-flight battle; only confirmed settlements are counted.
+        self.battle = Battle::Ready;
+        self.tickets = TicketCheck::default();
+        self.outstanding_ticket = None;
+        self.goryou_entry = false;
+        self.exploring_fight = None;
+        if let Some(raid) = &mut self.raid {
+            raid.reset_round();
+        }
+        if let Some(exploration) = &mut self.exploration {
+            exploration.clear_chapter();
+        }
+        if let Some(bondling) = &mut self.bondling {
+            bondling.recover();
+        }
+        self.deadline = Instant::now() + Duration::from_secs(90);
+        if let Some(leader) = &mut self.leader {
+            leader.reset(false);
+        }
+        if let Some(orochi) = &mut self.orochi {
+            orochi.member_wait(Instant::now());
+        }
+    }
+
+    pub fn pause_for(&mut self, delay: Duration) {
+        self.deadline += delay;
+        if let Some(cycle) = &mut self.cycle {
+            cycle.until += delay;
+        }
+        if let Some(exploration) = &mut self.exploration {
+            exploration.pause_for(delay);
+        }
+        if let Some(leader) = &mut self.leader {
+            leader.pause_for(delay);
+        }
+        if let Some(orochi) = &mut self.orochi {
+            orochi.member_deadline += delay;
+        }
+        if let Some(deadline) = &mut self.cleanup_deadline {
+            *deadline += delay;
+        }
+    }
+
+    pub fn step(
+        &mut self,
+        frame: &GrayImage,
+        costumes: &CostumeDetector,
+        mut read: impl FnMut(&RgbImage, ReadMode) -> Result<Vec<TextLine>, String>,
+    ) -> Result<Action, String> {
+        let now = Instant::now();
+        if now < self.next_input {
+            return Ok(Action::Wait);
+        }
+        self.cycle_ends |= self.cycle.as_ref().is_some_and(|cycle| now >= cycle.until);
+        let mode = self.orochi.as_ref().map(|orochi| orochi.config.mode);
+        let member = mode == Some(TeamMode::Member);
+        let captain = mode == Some(TeamMode::Leader);
+        let waiting_for_team = self.battle == Battle::Ready
+            && (member || (captain && self.leader.as_ref().is_some_and(Leader::active)));
+        if now >= self.deadline && !waiting_for_team && self.stop_reason.is_none() {
+            let message = "等待副本界面或战斗结算超时，请检查游戏画面和装饰配置";
+            if self
+                .orochi
+                .as_ref()
+                .is_some_and(BattleControl::buff_needs_cleanup)
+                || self
+                    .exploration
+                    .as_ref()
+                    .is_some_and(ExplorationRun::buffs_changed)
+            {
+                if self.battle != Battle::Ready {
+                    return Err(message.into());
+                }
+                if let Some(exploration) = &mut self.exploration {
+                    exploration.reset_buff_cursor();
+                }
+                self.stop_reason = Some(message.into());
+                self.stop_failed = true;
+            } else {
+                return Err(message.into());
+            }
+        }
+        let find = |key| self.templates.find(frame, key);
+        let themed = |key| self.templates.themed(frame, key, &self.battle_skin);
+        if let Some(capture) = self.bondling.as_mut().filter(|run| run.is_capture()) {
+            if let Some((point, outcome)) = (self.battle != Battle::Ready || member)
+                .then(|| capture.settlement(frame, &self.templates))
+                .flatten()
+            {
+                if member && self.battle == Battle::Ready {
+                    self.battle = Battle::Starting;
+                }
+                self.enter_battle(outcome);
+                return Ok(self.click(point, Duration::from_millis(900)));
+            }
+        }
+        if let Some((point, mut outcome)) = settlement(
+            &self.templates,
+            frame,
+            &self.battle_skin,
+            &self.reward_skin,
+            self.orochi.as_ref(),
+        ) {
+            if let Some(capture) = self.bondling.as_ref().filter(|run| run.is_capture()) {
+                outcome = capture.capture_result().or(outcome);
+            }
+            self.exploring_fight = None;
+            if member && self.battle == Battle::Ready && self.stop_reason.is_none() {
+                self.battle = Battle::Starting;
+            }
+            self.enter_battle(outcome);
+            return Ok(self.click(point, Duration::from_millis(1200)));
+        }
+        if self.battle != Battle::Ready {
+            if let Some(raid) = &mut self.raid {
+                if let Some(action) = raid.retreat(frame, &self.templates) {
+                    if matches!(action, Action::Click(_)) {
+                        self.enter_battle(None);
+                        self.deadline = self.deadline.min(now + Duration::from_secs(45));
+                        return Ok(self.delay_action(action, Duration::from_secs(3)));
+                    }
+                }
+            }
+        }
+        if (self.exploration.is_some() && find("exit").is_some())
+            || themed("battle_info").is_some()
+            || self
+                .orochi
+                .as_ref()
+                .is_some_and(|orochi| orochi.battle_hud(frame))
+        {
+            if member && self.battle == Battle::Ready && self.stop_reason.is_none() {
+                self.battle = Battle::Starting;
+            }
+            self.exploring_fight = None;
+            self.enter_battle(None);
+            let action = self.orochi.as_mut().map_or(Ok(Action::Wait), |orochi| {
+                orochi.battle_input(frame, now, &mut read)
+            })?;
+            return Ok(self.delay_action(action, Duration::from_millis(650)));
+        }
+
+        let exploration_map =
+            self.exploration.is_some() && ExplorationRun::in_chapter(frame, &self.templates);
+        let exploration_world =
+            self.exploration.is_some() && ExplorationRun::world(frame, &self.templates);
+        let at_dungeon = self.dungeon.page().iter().any(|key| find(key).is_some())
+            || exploration_map
+            || exploration_world
+            || (matches!(self.dungeon, Dungeon::Orochi)
+                && find("form_team").is_some()
+                && find("orochi_fire").is_some());
+        if matches!(self.dungeon, Dungeon::Orochi | Dungeon::Evo(_))
+            && find("pet_present").is_some()
+        {
+            return Ok(self.click(Point { x: 1162, y: 348 }, Duration::from_secs(1)));
+        }
+        let courtyard = costumes.is_courtyard(frame);
+        let in_room =
+            (captain || member) && self.leader.as_ref().is_some_and(|room| room.in_room(frame));
+        let time_up = self
+            .orochi
+            .as_ref()
+            .is_some_and(|orochi| orochi.time_limit(now));
+        if let Battle::InProgress {
+            mut counted,
+            outcome,
+        } = self.battle
+        {
+            let mut returned =
+                at_dungeon || ((member || captain) && (courtyard || find("explore").is_some()));
+            if let Some(room) = self.leader.as_ref().filter(|_| captain || member) {
+                let finished = self.cycle_ends
+                    || time_up
+                    || self.phase_completed + u32::from(counted) >= self.limit;
+                if outcome.is_some() && captain {
+                    if let Some(point) = room.rematch(frame, finished) {
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
+                }
+                if outcome.is_some() && member && !finished && !in_room {
+                    if let Some(point) =
+                        self.orochi
+                            .as_mut()
+                            .unwrap()
+                            .accept_invite(frame, room.templates(), now)
+                    {
+                        self.record_settlement(counted, outcome.unwrap_or_default(), now);
+                        self.orochi.as_mut().unwrap().track_invite_confirmation(now);
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
+                }
+                returned |= in_room || room.on_team_page(frame);
+            }
+            if returned {
+                if let Some(raid) = &mut self.raid {
+                    if let Some(won) = outcome {
+                        counted &= raid.record(won);
+                    }
+                }
+                if matches!(self.dungeon, Dungeon::Goryou(_)) {
+                    self.tickets.previous = self.outstanding_ticket.take();
+                }
+                if let Some(bondling) = &mut self.bondling {
+                    bondling.after_battle();
+                }
+                let outcome = outcome.ok_or("已返回副本页面，但未识别到本场战斗结算")?;
+                let progress = self.record_settlement(counted, outcome, now);
+                return Ok(Action::Progress(progress));
+            }
+            return Ok(Action::Wait);
+        }
+
+        if self.battle == Battle::Ready && self.orochi.is_some() && self.stop_reason.is_none() {
+            self.stop_reason = if self.cycle_ends {
+                Some("绘卷总运行时间已达到".into())
+            } else if self.phase_completed >= self.limit {
+                Some("已达到设置的次数".into())
+            } else if time_up {
+                Some("已达到设置的运行时间".into())
+            } else {
+                None
+            };
+            if self.stop_reason.is_some() {
+                if let Some(exploration) = &mut self.exploration {
+                    exploration.reset_buff_cursor();
+                }
+            }
+        }
+        if let (Some(orochi), Some(room)) = (&mut self.orochi, &self.leader) {
+            let back = find("back_red").or_else(|| find("back")).filter(|_| {
+                at_dungeon
+                    || find("soul_page").is_some()
+                    || find("explore").is_some()
+                    || find("check_awake").is_some()
+                    || find("check_goryou").is_some()
+            });
+            if self.battle == Battle::Ready
+                && self.stop_reason.is_none()
+                && !in_room
+                && !room.active()
+                && !orochi.buff_opened
+            {
+                if let Some(action) = orochi.buff_step(frame, true, courtyard, back) {
+                    if now >= self.deadline {
+                        self.stop_reason = Some("开启御魂加成超时".into());
+                        self.stop_failed = true;
+                        return self.finish_task(frame, courtyard, now, false);
+                    }
+                    if member {
+                        orochi.member_wait(now);
+                    }
+                    return Ok(self.delay_action(action, Duration::from_secs(1)));
+                }
+            }
+            if self.stop_reason.is_none() && (self.battle == Battle::Starting || member) {
+                if let Some(point) = orochi.prepare(frame) {
+                    self.exploring_fight = None;
+                    if self.battle == Battle::Ready && member {
+                        self.battle = Battle::Starting;
+                        self.deadline = now + Duration::from_secs(30);
+                    }
+                    return Ok(self.click(point, Duration::from_millis(900)));
+                }
+            }
+        }
+
+        if self.stop_reason.is_some() {
+            return self.finish_task(frame, courtyard, now, captain || member);
+        }
+        if self.exploration.is_some() {
+            if self.battle == Battle::Starting && exploration_map {
+                if let Some((point, key)) = self.exploring_fight {
+                    let x = point.x.saturating_sub(48);
+                    let y = point.y.saturating_sub(48);
+                    if let Some(point) = self.templates.find_in(frame, key, [x, y, 96, 96]) {
+                        return Ok(self.click(point, Duration::from_secs(2)));
+                    }
+                    return Ok(Action::Wait);
+                }
+                self.battle = Battle::Ready;
+            }
+            if self.battle == Battle::Ready && !in_room {
+                let exploration = self.exploration.as_mut().unwrap();
+                if let Some(action) = exploration.buff(frame, &self.templates, true, courtyard) {
+                    return Ok(self.delay_action(action, Duration::from_millis(900)));
+                }
+                match exploration.step(frame, &self.templates, &mut read)? {
+                    Some(ExploreAction::Input(action)) => {
+                        if matches!(action, Action::Click(_) | Action::Drag(_, _)) {
+                            self.deadline = now + Duration::from_secs(45);
+                        }
+                        return Ok(self.delay_action(action, Duration::from_millis(850)));
+                    }
+                    Some(ExploreAction::Start(point, key)) => {
+                        self.exploring_fight = Some((point, key));
+                        self.battle = Battle::Starting;
+                        self.deadline = now + Duration::from_secs(30);
+                        return Ok(self.click(point, Duration::from_secs(2)));
+                    }
+                    Some(ExploreAction::TicketPending) => {
+                        self.next_input = now + Duration::from_secs(5);
+                        return Ok(Action::Wait);
+                    }
+                    Some(ExploreAction::Raid) => {
+                        self.cycle_switch = true;
+                        self.stop_reason = Some("突破券达到绘卷切换门槛".into());
+                        exploration.reset_buff_cursor();
+                        return self.finish_task(frame, courtyard, now, captain || member);
+                    }
+                    None => {}
+                }
+            }
+        }
+        if self.battle == Battle::Ready && !in_room {
+            if let Some(bondling) = &mut self.bondling {
+                if let Some(action) =
+                    bondling.prepare(frame, &self.templates, courtyard, member, &mut read)?
+                {
+                    if let Action::Done(reason) = action {
+                        self.stop_reason = Some(reason);
+                        return self.finish_task(frame, courtyard, now, captain || member);
+                    }
+                    return Ok(self.delay_action(action, Duration::from_millis(900)));
+                }
+            }
+        }
+        if member {
+            let orochi = self.orochi.as_mut().unwrap();
+            let room = self.leader.as_ref().unwrap();
+            orochi.observe_member_room(in_room, now);
+            if self.battle == Battle::Ready && now >= orochi.member_deadline {
+                self.stop_reason = Some("等待队长邀请或开战超时".into());
+                self.stop_failed = true;
+                return self.finish_task(frame, courtyard, now, true);
+            }
+            if !in_room {
+                if matches!(self.dungeon, Dungeon::Bondling) && find("i_accept_jy").is_some() {
+                    return Ok(Action::Wait);
+                }
+                if let Some(point) = orochi.accept_invite(frame, room.templates(), now) {
+                    return Ok(self.click(point, Duration::from_secs(1)));
+                }
+            }
+            return Ok(Action::Wait);
+        }
+        if captain {
+            let leader = self.leader.as_mut().unwrap();
+            if (self.battle == Battle::Ready && (in_room || leader.active()))
+                || (self.battle == Battle::Starting && in_room)
+            {
+                let action = if self.battle == Battle::Starting {
+                    Ok(leader.retry_challenge(frame))
+                } else {
+                    leader.step(frame, now, false, &mut read)
+                };
+                return Ok(match action {
+                    Ok(RoomAction::Wait | RoomAction::Left) => Action::Wait,
+                    Ok(RoomAction::Click(point)) => self.click(point, Duration::from_secs(1)),
+                    Ok(RoomAction::Challenge(point)) => {
+                        if self.battle != Battle::Starting {
+                            self.battle = Battle::Starting;
+                            self.deadline = now + Duration::from_secs(30);
+                        }
+                        self.click(point, Duration::from_secs(2))
+                    }
+                    Ok(RoomAction::Progress(message)) => Action::Progress(message),
+                    Err(reason) => {
+                        self.stop_reason = Some(reason.clone());
+                        self.stop_failed = true;
+                        Action::Progress(reason)
+                    }
+                });
+            }
+            if self.battle == Battle::Ready {
+                if let Some(point) = leader.create_room(frame) {
+                    return Ok(self.click(point, Duration::from_millis(1200)));
+                }
+            }
+        }
+
+        if self.phase_completed >= self.limit {
+            return Ok(self.done("已达到设置的次数"));
+        }
+        if at_dungeon {
+            let point = match self.dungeon {
+                Dungeon::Orochi => {
+                    let orochi = self.orochi.as_mut().unwrap();
+                    if self.battle == Battle::Ready && !orochi.layer_selected {
+                        let layer = orochi.config.dungeon.layer;
+                        let selected =
+                            layer >= 10 && find(&format!("orochi_check_{layer}")).is_some();
+                        let action = orochi.select_layer(frame, selected, &mut read)?;
+                        return Ok(self.delay_action(action, Duration::from_millis(900)));
+                    }
+                    let desired = orochi.config.battle.lock_team;
+                    let toggle = super::common::recognition::lock_toggle(
+                        &self.templates,
+                        frame,
+                        desired,
+                        "orochi_lock",
+                        "orochi_unlock",
+                    );
+                    if let Some(point) = toggle {
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
+                    if captain {
+                        return Ok(find("form_team").map_or(Action::Wait, |point| {
+                            self.click(point, Duration::from_secs(1))
+                        }));
+                    }
+                    find("orochi_fire")
+                }
+                Dungeon::Raid => {
+                    let raid = self.raid.as_mut().unwrap();
+                    match raid.step(frame, &self.templates, &mut read)? {
+                        RaidAction::Start(point) => Some(point),
+                        RaidAction::Input(Action::Done(reason)) => {
+                            self.cycle_switch = raid.depleted;
+                            self.stop_reason = Some(reason);
+                            return self.finish_task(frame, courtyard, now, false);
+                        }
+                        RaidAction::Input(action) => {
+                            return Ok(self.delay_action(action, Duration::from_millis(850)))
+                        }
+                    }
+                }
+                Dungeon::Exploration => None,
+                Dungeon::Evo(_) => {
+                    let orochi = self.orochi.as_mut().unwrap();
+                    if self.battle == Battle::Ready && !orochi.layer_selected {
+                        let action =
+                            orochi.select_layer_in(frame, false, [124, 84, 77, 632], &mut read)?;
+                        return Ok(self.delay_action(action, Duration::from_millis(900)));
+                    }
+                    if let Some(point) = super::common::recognition::lock_toggle(
+                        &self.templates,
+                        frame,
+                        orochi.config.battle.lock_team,
+                        "evozone_lock",
+                        "evozone_unlock",
+                    ) {
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
+                    if captain {
+                        return Ok(find("form_team").map_or(Action::Wait, |point| {
+                            self.click(point, Duration::from_secs(1))
+                        }));
+                    }
+                    find("evozone_fire")
+                }
+                Dungeon::Goryou(_) => {
+                    if !self.goryou_entry && self.battle == Battle::Ready {
+                        return Ok(find("back").map_or(Action::Wait, |point| {
+                            self.click(point, Duration::from_secs(1))
+                        }));
+                    }
+                    let locked = self.orochi.as_ref().unwrap().config.battle.lock_team;
+                    if let Some(point) = super::common::recognition::lock_toggle(
+                        &self.templates,
+                        frame,
+                        locked,
+                        "gr_lock",
+                        "gr_unlock",
+                    ) {
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
+                    if self.outstanding_ticket.is_none() {
+                        let sample = super::common::recognition::number(
+                            frame,
+                            [938, 4, 88, 41],
+                            false,
+                            &mut read,
+                        )?;
+                        match self.tickets.observe(sample)? {
+                            Some(0) => {
+                                self.stop_reason = Some("御灵门票已用完".into());
+                                return self.finish_task(frame, courtyard, now, false);
+                            }
+                            Some(value) => self.outstanding_ticket = Some(value),
+                            None => return Ok(Action::Wait),
+                        }
+                    }
+                    find("gr_fire")
+                }
+                Dungeon::Bondling => {
+                    let orochi = self.orochi.as_ref().unwrap();
+                    let capture = find("ball_fire").is_some();
+                    let (lock, unlock) = if capture {
+                        ("ball_lock", "ball_unlock")
+                    } else {
+                        ("bf_lock", "bf_unlock")
+                    };
+                    if let Some(point) = super::common::recognition::lock_toggle(
+                        &self.templates,
+                        frame,
+                        orochi.config.battle.lock_team,
+                        lock,
+                        unlock,
+                    ) {
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
+                    let action = self.bondling.as_mut().unwrap().challenge(
+                        frame,
+                        &self.templates,
+                        capture,
+                        &mut read,
+                    )?;
+                    match action {
+                        Action::Click(_) if captain && capture => {
+                            let point = self
+                                .templates
+                                .find(frame, "instance_confirm")
+                                .or_else(|| self.bondling_room(frame))
+                                .or_else(|| self.templates.find(frame, "ball_help"));
+                            return Ok(point.map_or(Action::Wait, |point| {
+                                self.click(point, Duration::from_secs(1))
+                            }));
+                        }
+                        Action::Click(point) => Some(point),
+                        Action::Done(reason) => {
+                            self.stop_reason = Some(reason);
+                            return self.finish_task(frame, courtyard, now, captain || member);
+                        }
+                        other => return Ok(other),
+                    }
+                }
+                Dungeon::Sougenbi(stage) => {
+                    let (marker, tab, roi) = stage_rules(stage);
+                    if find(marker).is_none() {
+                        return Ok(self.click(tab, Duration::from_millis(650)));
+                    }
+                    let [x, y, width, height] = roi;
+                    let crop = imageops::crop_imm(frame, x, y, width, height).to_image();
+                    let crop = image::DynamicImage::ImageLuma8(crop).into_rgb8();
+                    let text = read(&crop, ReadMode::SingleLine)?;
+                    match ticket_count(text.first().map(|line| line.text.as_str())) {
+                        Some(0) => return Ok(self.done("所选关卡门票已用完")),
+                        Some(_) => self.ticket_failures = 0,
+                        None => {
+                            self.ticket_failures += 1;
+                            if self.ticket_failures >= 3 {
+                                return Err("未能识别业原火门票数量，请确认游戏画面".into());
+                            }
+                            self.next_input = now + Duration::from_millis(700);
+                            return Ok(Action::Wait);
+                        }
+                    }
+                    find("sougenbi_fire")
+                }
+            };
+            if let Some(point) = point {
+                if self.battle != Battle::Starting {
+                    self.battle = Battle::Starting;
+                    if self.orochi.is_some() {
+                        self.deadline = now + Duration::from_secs(30);
+                    }
+                }
+                return Ok(self.click(point, Duration::from_secs(2)));
+            }
+            return Ok(Action::Wait);
+        }
+        if matches!(self.dungeon, Dungeon::Bondling) && captain {
+            if let Some(point) = find("instance_confirm").or_else(|| self.bondling_room(frame)) {
+                return Ok(self.click(point, Duration::from_secs(1)));
+            }
+        }
+        if self.battle == Battle::Starting {
+            if matches!(self.dungeon, Dungeon::Bondling) {
+                if let Some(point) = find("ui_confirm_samll").or_else(|| find("instance_confirm")) {
+                    return Ok(self.click(point, Duration::from_secs(1)));
+                }
+            }
+            return Ok(Action::Wait);
+        }
+
+        let other_page = match self.dungeon {
+            Dungeon::Orochi => Dungeon::Sougenbi(SougenbiStage::Foolery),
+            _ => Dungeon::Orochi,
+        };
+        let point = if matches!(self.dungeon, Dungeon::Raid) && find("realm_raid").is_some() {
+            find("realm_raid")
+        } else if find("check_awake").is_some() {
+            match self.dungeon {
+                Dungeon::Evo(stage) => find(instances::KIRIN_RULES[usize::from(stage)]),
+                _ => find("back"),
+            }
+        } else if find("check_goryou").is_some() {
+            match self.dungeon {
+                Dungeon::Goryou(point) => {
+                    if !self.goryou_entry {
+                        self.goryou_entry = true;
+                        self.deadline = now + Duration::from_secs(30);
+                    }
+                    Some(point)
+                }
+                _ => find("back"),
+            }
+        } else if other_page.page().iter().any(|key| find(key).is_some()) {
+            find("back")
+        } else if find("soul_page").is_some() {
+            find(match self.dungeon {
+                Dungeon::Orochi => "orochi",
+                Dungeon::Sougenbi(_) => "sougenbi_sougenbi",
+                _ => "back",
+            })
+        } else if find("explore").is_some() {
+            find(match self.dungeon {
+                Dungeon::Bondling => "exploration_goto_bondling_fairyland",
+                Dungeon::Evo(_) => "exploration_goto_awake_zone",
+                Dungeon::Goryou(_) => "exploration_goto_goryou_realm",
+                Dungeon::Raid => "exploration_goto_realm_raid",
+                Dungeon::Exploration => "back",
+                _ => "soul_entry",
+            })
+        } else if courtyard {
+            if self.courtyard_skin == "17" {
+                [
+                    "main_explore_17_a",
+                    "main_explore_17_b",
+                    "main_explore_17_c",
+                ]
+                .into_iter()
+                .find_map(find)
+            } else {
+                self.templates
+                    .themed(frame, "main_explore", &self.courtyard_skin)
+            }
+        } else {
+            None
+        };
+        Ok(point.map_or(Action::Wait, |point| {
+            self.click(point, Duration::from_millis(900))
+        }))
+    }
+
+    fn enter_battle(&mut self, result: Option<bool>) {
+        let (counted, outcome) = match self.battle {
+            Battle::InProgress { counted, outcome } => (counted, result.or(outcome)),
+            previous => {
+                self.deadline = Instant::now() + Duration::from_secs(600);
+                (previous == Battle::Starting, result)
+            }
+        };
+        self.battle = Battle::InProgress { counted, outcome };
+    }
+
+    fn bondling_room(&self, frame: &GrayImage) -> Option<Point> {
+        let find = |key| self.templates.find(frame, key);
+        let create = find("create_team")?;
+        if find("ensure_private").is_some() || find("ensure_private_2").is_some() {
+            Some(create)
+        } else {
+            find("ensure_private_false").or_else(|| find("ensure_private_false_2"))
+        }
+    }
+
+    fn click(&mut self, point: Point, delay: Duration) -> Action {
+        self.next_input = Instant::now() + delay;
+        Action::Click(point)
+    }
+
+    fn record_settlement(&mut self, counted: bool, outcome: bool, now: Instant) -> String {
+        self.battle = Battle::Ready;
+        self.deadline = now + Duration::from_secs(45);
+        if let Some(room) = &mut self.leader {
+            room.reset(true);
+        }
+        if let Some(orochi) = &mut self.orochi {
+            orochi.reset_battle();
+            orochi.member_wait(now);
+        }
+        if counted {
+            self.completed += 1;
+            self.phase_completed += 1;
+            self.wins += u32::from(outcome);
+            if self.limit == u32::MAX {
+                format!("已结算 {} 场，胜利 {} 场", self.completed, self.wins)
+            } else {
+                format!(
+                    "已结算 {}/{} 场，胜利 {} 场",
+                    self.phase_completed, self.limit, self.wins
+                )
+            }
+        } else {
+            "已处理上次战斗的结算".into()
+        }
+    }
+
+    fn finish_task(
+        &mut self,
+        frame: &GrayImage,
+        courtyard: bool,
+        now: Instant,
+        grouped: bool,
+    ) -> Result<Action, String> {
+        let deadline = *self
+            .cleanup_deadline
+            .get_or_insert(now + Duration::from_secs(45));
+        if now >= deadline {
+            return Err("任务收尾超时，请检查当前游戏画面".into());
+        }
+        if grouped && !self.exited_room {
+            match self.leader.as_mut().unwrap().leave_member(frame, now) {
+                Ok(RoomAction::Click(point)) => {
+                    return Ok(self.click(point, Duration::from_secs(1)))
+                }
+                Ok(RoomAction::Wait) => return Ok(Action::Wait),
+                Ok(RoomAction::Left) => self.exited_room = true,
+                Err(error) => {
+                    if !self.stop_failed {
+                        return Err(error);
+                    }
+                    self.exited_room = true;
+                }
+                Ok(_) => unreachable!(),
+            }
+        }
+        if let Some(orochi) = &mut self.orochi {
+            if orochi.buff_needs_cleanup() {
+                if let Some(action) =
+                    orochi.buff_step(frame, false, courtyard, self.templates.find(frame, "back"))
+                {
+                    return Ok(self.delay_action(action, Duration::from_secs(1)));
+                }
+            }
+        }
+        let found = |key| self.templates.find(frame, key);
+        if let Some(exploration) = &mut self.exploration {
+            let in_chapter = ExplorationRun::in_chapter(frame, &self.templates);
+            if in_chapter || found("e_exit_confirm").is_some() {
+                let point = found("e_exit_confirm")
+                    .or_else(|| found("battle_reward"))
+                    .or_else(|| found("back"));
+                return Ok(point.map_or(Action::Wait, |point| {
+                    self.click(point, Duration::from_secs(1))
+                }));
+            }
+            if let Some(action) = exploration.buff(frame, &self.templates, false, courtyard) {
+                return Ok(self.delay_action(action, Duration::from_millis(900)));
+            }
+        }
+        if !self.stop_failed {
+            let navigate = match self.dungeon {
+                Dungeon::Goryou(_) => found("explore").is_none(),
+                Dungeon::Bondling | Dungeon::Evo(_) | Dungeon::Raid | Dungeon::Exploration => {
+                    !courtyard
+                }
+                _ => false,
+            };
+            if navigate {
+                return Ok(found("back_red")
+                    .or_else(|| found("back"))
+                    .map_or(Action::Wait, |point| {
+                        self.click(point, Duration::from_secs(1))
+                    }));
+            }
+            if let Some(bondling) = self.bondling.as_mut() {
+                if bondling.handoff(self.stop_reason.as_deref()) {
+                    let orochi = self.orochi.as_mut().unwrap();
+                    bondling.configure(&mut orochi.config);
+                    orochi.member_wait(now);
+                    self.leader.as_mut().unwrap().reset(false);
+                    self.phase_completed = 0;
+                    self.limit = bondling.phase_limit();
+                    self.deadline = now + Duration::from_secs(60);
+                    self.stop_reason = None;
+                    self.cleanup_deadline = None;
+                    self.exited_room = false;
+                    return Ok(Action::Progress(format!(
+                        "已交接为{}，继续任务",
+                        orochi.config.mode.label()
+                    )));
+                }
+            }
+        }
+        if self.cycle.is_some() && !self.stop_failed && !self.cycle_ends {
+            return self.next_scroll_leg(now);
+        }
+        let reason = self.stop_reason.as_deref().unwrap_or("任务结束");
+        if self.stop_failed {
+            Err(reason.into())
+        } else {
+            Ok(self.done(reason))
+        }
+    }
+
+    fn next_scroll_leg(&mut self, now: Instant) -> Result<Action, String> {
+        use std::{collections::hash_map::RandomState, hash::BuildHasher};
+
+        let cycle = self.cycle.as_ref().unwrap();
+        let next_raid = matches!(self.dungeon, Dungeon::Raid) != self.cycle_switch;
+        let task = if next_raid { "个人突破" } else { "探索" };
+        let delay = if self.cycle_switch && cycle.settings.scrolls.random_wait {
+            5 + RandomState::new().hash_one(self.completed) % 21
+        } else if !self.cycle_switch && next_raid {
+            30
+        } else {
+            1
+        };
+        let settings = &cycle.settings;
+        let mut control = if next_raid {
+            settings.raid.common.clone()
+        } else {
+            settings.exploration.common.clone()
+        };
+        control.dungeon.limit_time = false;
+        self.limit = if next_raid {
+            settings.raid.max_battles
+        } else {
+            u32::MAX
+        };
+        self.leader = Some(if next_raid {
+            Leader::new(control.invite.clone())?
+        } else {
+            Leader::exploration(control.invite.clone())?
+        });
+        self.orochi = Some(BattleControl::new(control)?);
+        self.raid = next_raid.then(|| RaidRun::new(settings.raid.clone(), true));
+        self.exploration = (!next_raid).then(|| {
+            ExplorationRun::new(
+                settings.exploration.clone(),
+                Some(settings.scrolls.ticket_threshold),
+            )
+        });
+        self.dungeon = if next_raid {
+            Dungeon::Raid
+        } else {
+            Dungeon::Exploration
+        };
+        self.phase_completed = 0;
+        self.cycle_switch = false;
+        self.stop_reason = None;
+        self.cleanup_deadline = None;
+        self.exited_room = false;
+        self.next_input = (now + Duration::from_secs(delay)).min(cycle.until);
+        self.deadline = now + Duration::from_secs(delay + 60);
+        Ok(Action::Progress(format!("绘卷联动 · 接下来运行{task}")))
+    }
+
+    fn delay_action(&mut self, action: Action, delay: Duration) -> Action {
+        if matches!(action, Action::Click(_) | Action::Drag(_, _)) {
+            self.next_input = Instant::now() + delay;
+        }
+        action
+    }
+
+    fn done(&self, reason: &str) -> Action {
+        Action::Done(format!(
+            "{reason}，共结算 {} 场，胜利 {} 场",
+            self.completed, self.wins
+        ))
+    }
+}
+
+fn suffix(value: &str, prefix: &str) -> String {
+    value.strip_prefix(prefix).unwrap_or_default().to_owned()
+}
+
+fn stage_rules(stage: SougenbiStage) -> (&'static str, Point, [u32; 4]) {
+    match stage {
+        SougenbiStage::Greed => (
+            "sougenbi_fire_greed",
+            Point { x: 156, y: 124 },
+            [585, 7, 63, 42],
+        ),
+        SougenbiStage::Anger => (
+            "sougenbi_fire_anger",
+            Point { x: 155, y: 229 },
+            [759, 9, 79, 43],
+        ),
+        SougenbiStage::Foolery => (
+            "sougenbi_fire_foolery",
+            Point { x: 166, y: 333 },
+            [955, 10, 68, 36],
+        ),
+    }
+}
+
+fn ticket_count(text: Option<&str>) -> Option<u32> {
+    text?.trim().parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draw(run: &SoulRun, rules: &[(&str, u32, u32)]) -> GrayImage {
+        let mut frame = GrayImage::new(1280, 720);
+        for &(key, x, y) in rules {
+            imageops::replace(&mut frame, &run.templates.0[key].image, x.into(), y.into());
+        }
+        frame
+    }
+
+    #[test]
+    fn all_new_tasks_load_common_and_task_specific_templates() {
+        let config = GlobalConfig::default();
+        let common = BattleTaskSettings::default();
+        let settings = InstanceSettings::default();
+        for (task, expected) in [
+            ("bondling", "bf_store"),
+            ("evo", "evozone_fire"),
+            ("goryou", "gr_fire"),
+            ("raid", "lost_slot"),
+            ("exploration", "e_exploration_click"),
+            ("scrolls", "back_red"),
+        ] {
+            let run = SoulRun::with_instances(
+                task,
+                SougenbiStage::default(),
+                30,
+                &config,
+                &common,
+                &settings,
+            )
+            .unwrap()
+            .unwrap();
+            assert!(run.templates.0.contains_key(expected), "{task}");
+            assert!(run.templates.0.contains_key("main_explore"), "{task}");
+        }
+    }
+
+    #[test]
+    fn orochi_counts_a_settlement_once_after_returning_to_the_dungeon() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let mut run = SoulRun::new(
+            "soul_run",
+            SougenbiStage::default(),
+            1,
+            &config,
+            &BattleTaskSettings::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let ready = draw(
+            &run,
+            &[("orochi_check_10", 929, 123), ("orochi_fire", 1133, 584)],
+        );
+        let reward = draw(&run, &[("reward", 547, 518)]);
+        assert!(matches!(
+            run.step(&ready, &costumes, |_, _| unreachable!()),
+            Ok(Action::Click(_))
+        ));
+        run.next_input = Instant::now();
+        assert!(matches!(
+            run.step(&reward, &costumes, |_, _| unreachable!()),
+            Ok(Action::Click(_))
+        ));
+        assert_eq!(run.completed, 0);
+        run.next_input = Instant::now();
+        assert!(matches!(
+            run.step(&ready, &costumes, |_, _| unreachable!()),
+            Ok(Action::Progress(_))
+        ));
+        assert!(matches!(
+            run.step(&ready, &costumes, |_, _| unreachable!()),
+            Ok(Action::Done(_))
+        ));
+        assert_eq!((run.completed, run.wins), (1, 1));
+    }
+
+    #[test]
+    fn sougenbi_does_not_click_challenge_with_zero_or_unreadable_tickets() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let mut run = SoulRun::new(
+            "sougenbi",
+            SougenbiStage::Greed,
+            1,
+            &config,
+            &BattleTaskSettings::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let ready = draw(
+            &run,
+            &[
+                ("sougenbi_check_sougenbi", 933, 103),
+                ("sougenbi_fire_greed", 1071, 641),
+            ],
+        );
+        assert!(matches!(
+            run.step(&ready, &costumes, |_, _| Ok(Vec::new())),
+            Ok(Action::Wait)
+        ));
+        run.next_input = Instant::now();
+        assert!(matches!(
+            run.step(&ready, &costumes, |_, _| Ok(vec![TextLine {
+                text: "0".into(),
+                center: Point { x: 0, y: 0 }
+            }])),
+            Ok(Action::Done(_))
+        ));
+    }
+
+    #[test]
+    fn orochi_leader_challenges_then_counts_the_settlement_and_leaves() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let orochi = BattleTaskSettings {
+            mode: TeamMode::Leader,
+            invite: crate::tasks::common::invite::InviteSettings {
+                friend_1: "队友".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut run = SoulRun::new("soul_run", SougenbiStage::default(), 1, &config, &orochi)
+            .unwrap()
+            .unwrap();
+        let root =
+            crate::materials::asset_directory().join("tasks/common/Component/GeneralInvite/gi");
+        let mut room = GrayImage::new(1280, 720);
+        for (name, x, y) in [
+            ("gi_gi_in_room.png", 92, 17),
+            ("gi_back_yellow.png", 19, 13),
+            ("gi_fire.png", 1179, 602),
+            ("gi_add_2.png", 1013, 203),
+        ] {
+            let template = image::open(root.join(name)).unwrap().into_luma8();
+            imageops::replace(&mut room, &template, x, y);
+        }
+        let reward = draw(&run, &[("reward", 547, 518)]);
+        let dungeon = draw(&run, &[("orochi_check_10", 929, 123)]);
+        let mut step = |frame| {
+            run.next_input = Instant::now();
+            run.step(frame, &costumes, |_, _| unreachable!()).unwrap()
+        };
+        assert!(matches!(step(&room), Action::Wait));
+        assert!(matches!(
+            step(&room),
+            Action::Click(Point { x: 1219, y: 639 })
+        ));
+        assert!(matches!(step(&reward), Action::Click(_)));
+        assert!(matches!(step(&room), Action::Progress(_)));
+        assert!(matches!(step(&room), Action::Click(Point { x: 48, y: 40 })));
+        assert!(
+            matches!(step(&dungeon), Action::Done(message) if message.contains("共结算 1 场，胜利 1 场"))
+        );
+    }
+
+    #[test]
+    fn orochi_time_limit_stops_before_starting_another_battle() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let mut orochi = BattleTaskSettings::default();
+        orochi.dungeon.limit_count = false;
+        orochi.dungeon.limit_time = true;
+        orochi.dungeon.seconds = 1;
+        let mut run = SoulRun::new("soul_run", SougenbiStage::default(), 1, &config, &orochi)
+            .unwrap()
+            .unwrap();
+        let ready = draw(
+            &run,
+            &[("orochi_check_10", 929, 123), ("orochi_fire", 1133, 584)],
+        );
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(matches!(run.step(&ready, &costumes, |_, _| unreachable!()),
+            Ok(Action::Done(message)) if message.contains("已达到设置的运行时间")));
+    }
+
+    #[test]
+    fn orochi_member_accepts_the_invite_and_counts_a_fast_fight() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let orochi = BattleTaskSettings {
+            mode: TeamMode::Member,
+            ..Default::default()
+        };
+        let mut run = SoulRun::new("soul_run", SougenbiStage::default(), 1, &config, &orochi)
+            .unwrap()
+            .unwrap();
+        let root =
+            crate::materials::asset_directory().join("tasks/common/Component/GeneralInvite/gi");
+        let mut invite = GrayImage::new(1280, 720);
+        let sprite = image::open(root.join("gi_i_accept.png"))
+            .unwrap()
+            .into_luma8();
+        imageops::replace(&mut invite, &sprite, 113, 225);
+        let mut room = GrayImage::new(1280, 720);
+        let sprite = image::open(root.join("gi_gi_in_room.png"))
+            .unwrap()
+            .into_luma8();
+        imageops::replace(&mut room, &sprite, 92, 17);
+        let reward = draw(&run, &[("reward", 547, 518)]);
+        let mut step = |frame| {
+            run.next_input = Instant::now();
+            run.step(frame, &costumes, |_, _| unreachable!()).unwrap()
+        };
+        assert!(matches!(
+            step(&invite),
+            Action::Click(Point { x: 144, y: 261 })
+        ));
+        assert!(matches!(step(&room), Action::Wait));
+        assert!(matches!(step(&reward), Action::Click(_)));
+        assert!(matches!(step(&room), Action::Progress(message) if message.contains("1/1")));
+    }
+}

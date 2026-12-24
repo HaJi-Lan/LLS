@@ -1,0 +1,796 @@
+{
+  "costume_main": [
+    {
+      "path": "tasks/common/GameUi/page/page_check_main.png",
+      "search": [
+        49,
+        98,
+        1033,
+        74
+      ],
+      "threshold": 0.95,
+      "multiscale": false
+    }
+  ],
+  "costume_main_1": [
+    {
+      "path": "tasks/common/Component/Costume/main1/main1_check_main_1.png",
+      "search": [
+        880,
+        119,
+        271,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_2": [
+    {
+      "path": "tasks/common/Component/Costume/main2/main2_check_main_2.png",
+      "search": [
+        880,
+        108,
+        271,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_3": [
+    {
+      "path": "tasks/common/Component/Costume/main3/main3_check_main_3.png",
+      "search": [
+        149,
+        108,
+        1002,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_4": [
+    {
+      "path": "tasks/common/Component/Costume/main4/main4_check_main_4.png",
+      "search": [
+        149,
+        108,
+        1005,
+        144
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_5": [
+    {
+      "path": "tasks/common/Component/Costume/main5/main5_check_main_5.png",
+      "search": [
+        149,
+        108,
+        1068,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_6": [
+    {
+      "path": "tasks/common/Component/Costume/main6/main6_check_main_6.png",
+      "search": [
+        149,
+        108,
+        1068,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_7": [
+    {
+      "path": "tasks/common/Component/Costume/main7/main7_check_main_7.png",
+      "search": [
+        149,
+        108,
+        1078,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_8": [
+    {
+      "path": "tasks/common/Component/Costume/main8/main8_check_main_8.png",
+      "search": [
+        149,
+        108,
+        1088,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_9": [
+    {
+      "path": "tasks/common/Component/Costume/main9/main9_check_main_9.png",
+      "search": [
+        149,
+        109,
+        1099,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_10": [
+    {
+      "path": "tasks/common/Component/Costume/main10/main10_check_main_10.png",
+      "search": [
+        149,
+        109,
+        1099,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_11": [
+    {
+      "path": "tasks/common/Component/Costume/main11/main11_check_main_11.png",
+      "search": [
+        131,
+        514,
+        1099,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_12": [
+    {
+      "path": "tasks/common/Component/Costume/main12/main12_check_main_12.png",
+      "search": [
+        61,
+        241,
+        1099,
+        100
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_13": [
+    {
+      "path": "tasks/common/Component/Costume/main13/main13_check_main_13.png",
+      "search": [
+        805,
+        273,
+        67,
+        31
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_14": [
+    {
+      "path": "tasks/common/Component/Costume/main14/main14_check_main_14.png",
+      "search": [
+        793,
+        31,
+        367,
+        309
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_15": [
+    {
+      "path": "tasks/common/Component/Costume/main15/main15_check_main_15.png",
+      "search": [
+        900,
+        270,
+        300,
+        220
+      ],
+      "threshold": 0.75,
+      "multiscale": false
+    }
+  ],
+  "costume_main_16": [
+    {
+      "path": "tasks/common/Component/Costume/main16/main16_check_main_16.png",
+      "search": [
+        180,
+        100,
+        240,
+        180
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_main_17": [
+    {
+      "path": "tasks/common/Component/Costume/main17/main17_check_main_17_a.png",
+      "search": [
+        180,
+        100,
+        240,
+        180
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    },
+    {
+      "path": "tasks/common/Component/Costume/main17/main17_check_main_17_b.png",
+      "search": [
+        180,
+        100,
+        240,
+        180
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    },
+    {
+      "path": "tasks/common/Component/Costume/main17/main17_check_main_17_c.png",
+      "search": [
+        180,
+        100,
+        240,
+        180
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_carpbanner_default": [
+    {
+      "path": "tasks/common/KekkaiUtilize/realm/realm_shi_card.png",
+      "search": [
+        760,
+        250,
+        220,
+        220
+      ],
+      "threshold": 0.6,
+      "multiscale": false
+    },
+    {
+      "path": "tasks/common/KekkaiUtilize/realm/realm_shi_defense.png",
+      "search": [
+        260,
+        250,
+        210,
+        210
+      ],
+      "threshold": 0.7,
+      "multiscale": false
+    }
+  ],
+  "costume_carpbanner_1": [
+    {
+      "path": "tasks/common/Component/CostumeCarpBanner/cb1/cb1_shi_card_1.png",
+      "search": [
+        760,
+        250,
+        220,
+        220
+      ],
+      "threshold": 0.5,
+      "multiscale": false
+    },
+    {
+      "path": "tasks/common/Component/CostumeCarpBanner/cb1/cb1_shi_defense_1.png",
+      "search": [
+        260,
+        250,
+        210,
+        210
+      ],
+      "threshold": 0.6,
+      "multiscale": false
+    }
+  ],
+  "costume_carpbanner_2": [
+    {
+      "path": "tasks/common/Component/CostumeCarpBanner/cb2/cb2_shi_card_2.png",
+      "search": [
+        760,
+        250,
+        220,
+        220
+      ],
+      "threshold": 0.5,
+      "multiscale": false
+    },
+    {
+      "path": "tasks/common/Component/CostumeCarpBanner/cb2/cb2_shi_defense_2.png",
+      "search": [
+        260,
+        250,
+        210,
+        210
+      ],
+      "threshold": 0.5,
+      "multiscale": false
+    }
+  ],
+  "costume_carpbanner_3": [
+    {
+      "path": "tasks/common/Component/CostumeCarpBanner/cb3/cb3_shi_card_3.png",
+      "search": [
+        760,
+        250,
+        220,
+        220
+      ],
+      "threshold": 0.5,
+      "multiscale": true
+    },
+    {
+      "path": "tasks/common/Component/CostumeCarpBanner/cb3/cb3_shi_defense_3.png",
+      "search": [
+        260,
+        250,
+        210,
+        210
+      ],
+      "threshold": 0.5,
+      "multiscale": true
+    }
+  ],
+  "costume_theme_default": [
+    {
+      "path": "tasks/common/GameUi/page/page_main_scroll_close.png",
+      "search": [
+        1162,
+        595,
+        77,
+        112
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_theme_xinyu_mingxiao": [
+    {
+      "path": "tasks/common/Component/CostumeTheme/theme2/theme2_main_scroll_close_2.png",
+      "search": [
+        1160,
+        580,
+        108,
+        130
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_default": [
+    {
+      "path": "tasks/common/GameUi/page/page_check_records.png",
+      "search": [
+        269,
+        71,
+        55,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_1": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk1/sk1_check_records_1.png",
+      "search": [
+        269,
+        71,
+        55,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_2": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk2/sk2_check_records_2.png",
+      "search": [
+        265,
+        74,
+        55,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_3": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk3/sk3_check_records_3.png",
+      "search": [
+        265,
+        74,
+        55,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_4": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk4/sk4_check_records_4.png",
+      "search": [
+        265,
+        74,
+        55,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_5": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk5/sk5_check_records_5.png",
+      "search": [
+        308,
+        70,
+        54,
+        53
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_6": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk6/sk6_check_records_6.png",
+      "search": [
+        269,
+        71,
+        55,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_7": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk7/sk7_check_records_7.png",
+      "search": [
+        265,
+        74,
+        55,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_8": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk8/sk8_check_records_8.png",
+      "search": [
+        265,
+        71,
+        60,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_9": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk9/sk9_check_records_9.png",
+      "search": [
+        265,
+        71,
+        60,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_10": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk10/sk10_check_records_10.png",
+      "search": [
+        265,
+        71,
+        60,
+        50
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_11": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk11/sk11_check_records_11.png",
+      "search": [
+        269,
+        73,
+        44,
+        48
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_12": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk12/sk12_check_records_12.png",
+      "search": [
+        269,
+        73,
+        44,
+        48
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_shikigami_13": [
+    {
+      "path": "tasks/common/Component/CostumeShikigami/sk13/sk13_check_records_13.png",
+      "search": [
+        274,
+        82,
+        40,
+        45
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_default": [
+    {
+      "path": "tasks/common/Component/GeneralBattle/gb/gb_battle_info.png",
+      "search": [
+        210,
+        1,
+        147,
+        72
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_1": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle1/battle1_battle_info_1.png",
+      "search": [
+        210,
+        1,
+        147,
+        72
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_2": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle2/battle2_battle_info_2.png",
+      "search": [
+        211,
+        0,
+        145,
+        61
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_3": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle3/battle3_battle_info_3.png",
+      "search": [
+        211,
+        0,
+        145,
+        60
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_4": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle4/battle4_battle_info_4.png",
+      "search": [
+        212,
+        0,
+        139,
+        59
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_5": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle5/battle5_battle_info_5.png",
+      "search": [
+        212,
+        0,
+        147,
+        57
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_6": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle6/battle6_battle_info_6.png",
+      "search": [
+        213,
+        0,
+        144,
+        57
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_7": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle7/battle7_battle_info_7.png",
+      "search": [
+        214,
+        0,
+        141,
+        57
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_8": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle8/battle8_battle_info_8.png",
+      "search": [
+        212,
+        0,
+        143,
+        57
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_9": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle9/battle9_battle_info_9.png",
+      "search": [
+        212,
+        1,
+        145,
+        60
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_10": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle10/battle10_battle_info_10.png",
+      "search": [
+        208,
+        0,
+        147,
+        58
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_11": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle11/battle11_battle_info_11.png",
+      "search": [
+        142,
+        0,
+        169,
+        71
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_12": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle12/battle12_battle_info_12.png",
+      "search": [
+        215,
+        0,
+        142,
+        58
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_13": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle13/battle13_battle_info_13.png",
+      "search": [
+        215,
+        0,
+        142,
+        58
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_14": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle14/battle14_battle_info_14.png",
+      "search": [
+        215,
+        0,
+        142,
+        58
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_15": [
+    {
+      "path": "tasks/common/Component/CostumeBattle/battle15/battle15_battle_info_15.png",
+      "search": [
+        215,
+        0,
+        142,
+        58
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_scene_default": [
+    {
+      "path": "tasks/common/Component/GeneralBattle/gb/gb_reward.png",
+      "search": [
+        547,
+        518,
+        172,
+        96
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ],
+  "costume_battle_scene_1": [
+    {
+      "path": "tasks/common/Component/CostumeBattleScene/bs1/bs1_reward_1.png",
+      "search": [
+        451,
+        413,
+        372,
+        226
+      ],
+      "threshold": 0.8,
+      "multiscale": false
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "lock": {
+    "path": "ActivityShikigami/as/as_lock.png",
+    "search": [
+      739,
+      541,
+      363,
+      174
+    ],
+    "threshold": 0.5,
+    "masked": false
+  },
+  "unlock": {
+    "path": "ActivityShikigami/as/as_unlock.png",
+    "search": [
+      739,
+      541,
+      363,
+      174
+    ],
+    "threshold": 0.5,
+    "masked": false
+  },
+  "boss_climb_entry": {
+    "path": "ActivityShikigami/as/as_boss_climb_entry.png",
+    "search": [
+      940,
+      202,
+      132,
+      207
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "boss_climb_challenge": {
+    "path": "ActivityShikigami/as/as_boss_climb_challenge.png",
+    "search": [
+      1088,
+      535,
+      151,
+      121
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "boss_climb_title": {
+    "path": "ActivityShikigami/as/as_boss_climb_title.png",
+    "search": [
+      139,
+      5,
+      125,
+      56
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "score_ticket": {
+    "path": "ActivityShikigami/as/as_score_ticket.png",
+    "search": [
+      1078,
+      7,
+      168,
+      51
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "stamina_ticket": {
+    "path": "ActivityShikigami/as/as_stamina_ticket.png",
+    "search": [
+      690,
+      7,
+      175,
+      51
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "pass_map": {
+    "path": "ActivityShikigami/as/as_pass_map.png",
+    "search": [
+      22,
+      106,
+      260,
+      55
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "boss_climb_result": {
+    "path": "ActivityShikigami/as/as_boss_climb_result.png",
+    "search": [
+      200,
+      85,
+      820,
+      230
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "shi": {
+    "path": "ActivityShikigami/as/as_shi.png",
+    "search": [
+      415,
+      179,
+      98,
+      81
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "to_battle_main": {
+    "path": "ActivityShikigami/as/as_to_battle_main.png",
+    "search": [
+      158,
+      367,
+      143,
+      231
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

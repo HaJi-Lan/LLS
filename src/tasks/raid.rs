@@ -1,0 +1,334 @@
+use image::GrayImage;
+use serde::{Deserialize, Serialize};
+
+use super::{
+    common::invite::{BattleTaskSettings, ReadText},
+    common::recognition::{counter_text, lock_toggle},
+    common::templates::Templates,
+    common::Action,
+};
+use crate::connections::Point;
+
+const SLOTS: [[u32; 4]; 9] = [
+    [233, 147, 229, 120],
+    [566, 148, 237, 115],
+    [900, 147, 222, 116],
+    [236, 283, 229, 124],
+    [564, 280, 237, 120],
+    [900, 282, 222, 120],
+    [233, 416, 236, 121],
+    [567, 413, 230, 124],
+    [900, 418, 222, 116],
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OnFailure {
+    Continue,
+    #[default]
+    Refresh,
+    Exit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RaidSettings {
+    pub common: BattleTaskSettings,
+    pub minimum_tickets: u8,
+    pub retreat_four: bool,
+    pub order: String,
+    pub refresh_three: bool,
+    pub on_failure: OnFailure,
+    pub max_battles: u32,
+}
+
+impl Default for RaidSettings {
+    fn default() -> Self {
+        Self {
+            common: BattleTaskSettings::default(),
+            minimum_tickets: 0,
+            retreat_four: true,
+            order: "5 > 4 > 3 > 2 > 1 > 0".into(),
+            refresh_three: false,
+            on_failure: OnFailure::Refresh,
+            max_battles: 30,
+        }
+    }
+}
+
+impl RaidSettings {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        self.common.validate()?;
+        self.medals()
+            .ok_or("优先顺序格式为 5 > 4 > 3 > 2 > 1 > 0，每个数字只填一次")?;
+        if self.minimum_tickets > 20 || !(1..=30).contains(&self.max_battles) {
+            return Err("个人突破次数或门票门槛超出范围");
+        }
+        Ok(())
+    }
+
+    fn medals(&self) -> Option<Vec<u8>> {
+        let mut visited = [false; 6];
+        self.order
+            .split(['>', '＞'])
+            .map(|part| {
+                let value: u8 = part.trim().parse().ok()?;
+                let seen = visited.get_mut(usize::from(value))?;
+                (!std::mem::replace(seen, true)).then_some(value)
+            })
+            .collect()
+    }
+}
+
+pub(super) struct RaidRun {
+    settings: RaidSettings,
+    order: Vec<u8>,
+    slot: Option<usize>,
+    retreats: u8,
+    retreating: bool,
+    requested_exit: bool,
+    confirmed_exit: u8,
+    last_result: Option<bool>,
+    refresh_requested: bool,
+    samples: u8,
+    zero_seen: bool,
+    pub(super) depleted: bool,
+}
+
+pub(super) enum RaidAction {
+    Input(Action),
+    Start(Point),
+}
+
+impl RaidRun {
+    pub(super) fn new(mut settings: RaidSettings, cycle: bool) -> Self {
+        if cycle {
+            settings.minimum_tickets = 0;
+        }
+        let order = settings.medals().unwrap_or_default();
+        Self {
+            settings,
+            order,
+            slot: None,
+            retreats: 0,
+            retreating: false,
+            requested_exit: false,
+            confirmed_exit: 0,
+            last_result: None,
+            refresh_requested: false,
+            samples: 0,
+            zero_seen: false,
+            depleted: false,
+        }
+    }
+
+    pub(super) fn reset_round(&mut self) {
+        self.slot = None;
+        self.retreating = false;
+        self.requested_exit = false;
+        self.confirmed_exit = 0;
+        self.samples = 0;
+        self.zero_seen = false;
+    }
+
+    pub(super) fn record(&mut self, won: bool) -> bool {
+        let cancelled = self.retreating && !won;
+        if cancelled {
+            self.retreats += 1;
+        } else {
+            if self.slot == Some(0) {
+                self.retreats = 5;
+            }
+            self.last_result = Some(won);
+        }
+        self.reset_round();
+        !cancelled
+    }
+
+    pub(super) fn retreat(&mut self, frame: &GrayImage, rules: &Templates) -> Option<Action> {
+        if !self.retreating {
+            return None;
+        }
+        let find = |key| rules.find(frame, key);
+        if self.requested_exit {
+            if self.confirmed_exit < 2 {
+                if let Some(point) = find("ui_confirm").or_else(|| find("ui_confirm_samll")) {
+                    self.confirmed_exit += 1;
+                    return Some(Action::Click(point));
+                }
+            }
+        } else if let Some(point) = find("exit") {
+            self.requested_exit = true;
+            return Some(Action::Click(point));
+        }
+        Some(Action::Wait)
+    }
+
+    pub(super) fn step(
+        &mut self,
+        frame: &GrayImage,
+        rules: &Templates,
+        read: &mut ReadText<'_>,
+    ) -> Result<RaidAction, String> {
+        let find = |key| rules.find(frame, key);
+        let input = |action| Ok(RaidAction::Input(action));
+        if let Some(point) = find("frog_raid").or_else(|| find("soul_raid")) {
+            return input(Action::Click(point));
+        }
+        if let Some(point) = find("ui_confirm").or_else(|| find("ui_confirm_samll")) {
+            return input(Action::Click(if self.refresh_requested {
+                point
+            } else {
+                Point { x: 530, y: 460 }
+            }));
+        }
+        if self.refresh_requested {
+            self.refresh_requested = false;
+            self.retreats = 0;
+        }
+        if let Some(point) = lock_toggle(
+            rules,
+            frame,
+            self.settings.common.battle.lock_team,
+            "lock",
+            "unlock",
+        )
+        .or_else(|| {
+            lock_toggle(
+                rules,
+                frame,
+                self.settings.common.battle.lock_team,
+                "lock_2",
+                "unlock_2",
+            )
+        }) {
+            return input(Action::Click(point));
+        }
+        if let Some(slot) = self.slot {
+            if let Some(point) = find("fire") {
+                self.retreating = slot == 0 && self.settings.retreat_four && self.retreats < 4;
+                return Ok(RaidAction::Start(point));
+            }
+            return input(Action::Click(center(SLOTS[slot])));
+        }
+
+        let count = counter_text(frame, [1143, 13, 80, 39], read)?
+            .as_deref()
+            .and_then(ticket);
+        self.samples += 1;
+        match count {
+            Some(0) if self.zero_seen => {
+                self.depleted = true;
+                return input(Action::Done("个人突破券已用完".into()));
+            }
+            Some(0) => {
+                self.zero_seen = true;
+                return input(Action::Wait);
+            }
+            Some(value) if value < u32::from(self.settings.minimum_tickets) => {
+                self.depleted = true;
+                return input(Action::Done("个人突破券低于设定门槛".into()));
+            }
+            Some(_) => {
+                self.samples = 0;
+                self.zero_seen = false;
+            }
+            None => {
+                self.zero_seen = false;
+                return match self.samples {
+                    2 => input(Action::Click(Point { x: 640, y: 50 })),
+                    6.. => Err("未能确认个人突破券数量".into()),
+                    _ => input(Action::Wait),
+                };
+            }
+        }
+
+        let lost = self.last_result.take() == Some(false);
+        if lost && self.settings.on_failure == OnFailure::Exit {
+            return input(Action::Done("战败后退出个人突破".into()));
+        }
+        if (lost && self.settings.on_failure == OnFailure::Refresh)
+            || (self.settings.refresh_three && find("rr_three").is_some())
+        {
+            return self.refresh(find("fresh"));
+        }
+        if self.settings.retreat_four && (1..=4).contains(&self.retreats) {
+            self.slot = Some(0);
+            return input(Action::Click(center(SLOTS[0])));
+        }
+        let frog = find("frog_medal").is_some();
+        for &medal in &self.order {
+            let key = match medal {
+                0 => "medal_0",
+                1 => "medal_1",
+                2 => "medal_2",
+                3 => "medal_3",
+                4 => "medal_4",
+                _ => "medal_5",
+            };
+            for (slot, area) in SLOTS.into_iter().enumerate() {
+                if self.settings.on_failure == OnFailure::Continue
+                    && !(slot == 0 && self.retreats > 0)
+                    && rules
+                        .find_in(
+                            frame,
+                            "lost_slot",
+                            [
+                                [386, 714, 1047][slot % 3],
+                                [143, 277, 414][slot / 3],
+                                86,
+                                64,
+                            ],
+                        )
+                        .is_some()
+                {
+                    continue;
+                }
+                if rules.find_in(frame, key, area).is_some()
+                    || (frog
+                        && medal == 5
+                        && slot >= 6
+                        && rules.find_in(frame, "medal_5_frog", area).is_some())
+                {
+                    self.slot = Some(slot);
+                    return input(Action::Click(center(area)));
+                }
+            }
+        }
+        if self.settings.on_failure == OnFailure::Continue {
+            return self.refresh(find("fresh"));
+        }
+        Err("个人突破列表中未找到符合优先顺序的对手".into())
+    }
+
+    fn refresh(&mut self, button: Option<Point>) -> Result<RaidAction, String> {
+        let point = button.ok_or("个人突破刷新尚未冷却")?;
+        self.refresh_requested = true;
+        Ok(RaidAction::Input(Action::Click(point)))
+    }
+}
+
+fn center([x, y, w, h]: [u32; 4]) -> Point {
+    Point {
+        x: x + w / 2,
+        y: y + h / 2,
+    }
+}
+
+pub(super) fn ticket(text: &str) -> Option<u32> {
+    let (current, total) = text.trim().split_once(['/', '／'])?;
+    let current = current.trim().parse::<u32>().ok()?;
+    (total.trim() == "30" && current <= 30).then_some(current)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tickets_require_the_raid_capacity() {
+        assert_eq!(ticket(" 10 / 30 "), Some(10));
+        assert_eq!(ticket("0／30"), Some(0));
+        assert_eq!(ticket("31/30"), None);
+        assert_eq!(ticket("3/20"), None);
+    }
+}

@@ -1,0 +1,640 @@
+{
+  "lighttest": {
+    "path": "Exploration/highlight/highlight_lighttest.png",
+    "search": [
+      97,
+      182,
+      1130,
+      409
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light1": {
+    "path": "Exploration/highlight/highlight_light1.png",
+    "search": [
+      97,
+      182,
+      1130,
+      409
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light2": {
+    "path": "Exploration/highlight/highlight_light2.png",
+    "search": [
+      97,
+      182,
+      1130,
+      409
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light3": {
+    "path": "Exploration/highlight/highlight_light3.png",
+    "search": [
+      97,
+      182,
+      1130,
+      409
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light4": {
+    "path": "Exploration/highlight/highlight_light4.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light5": {
+    "path": "Exploration/highlight/highlight_light5.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light6": {
+    "path": "Exploration/highlight/highlight_light6.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light7": {
+    "path": "Exploration/highlight/highlight_light7.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light8": {
+    "path": "Exploration/highlight/highlight_light8.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light9": {
+    "path": "Exploration/highlight/highlight_light9.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light10": {
+    "path": "Exploration/highlight/highlight_light10.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light11": {
+    "path": "Exploration/highlight/highlight_light11.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light12": {
+    "path": "Exploration/highlight/highlight_light12.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light13": {
+    "path": "Exploration/highlight/highlight_light13.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "light14": {
+    "path": "Exploration/highlight/highlight_light14.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "up_exp": {
+    "path": "Exploration/highlight/highlight_up_exp.png",
+    "search": [
+      1,
+      225,
+      1278,
+      410
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "up_coin": {
+    "path": "Exploration/highlight/highlight_up_coin.png",
+    "search": [
+      1,
+      317,
+      1278,
+      316
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "up_daruma": {
+    "path": "Exploration/highlight/highlight_up_daruma.png",
+    "search": [
+      1,
+      265,
+      1278,
+      369
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_exploration_open": {
+    "path": "Exploration/res/res_e_exploration_open.png",
+    "search": [
+      1072,
+      242,
+      47,
+      92
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_exploration_click": {
+    "path": "Exploration/res/res_e_exploration_click.png",
+    "search": [
+      939,
+      555,
+      307,
+      127
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_auto_rotate_on": {
+    "path": "Exploration/res/res_e_auto_rotate_on.png",
+    "search": [
+      104,
+      649,
+      153,
+      44
+    ],
+    "threshold": 0.9,
+    "masked": false
+  },
+  "e_auto_rotate_off": {
+    "path": "Exploration/res/res_e_auto_rotate_off.png",
+    "search": [
+      108,
+      650,
+      150,
+      46
+    ],
+    "threshold": 0.85,
+    "masked": false
+  },
+  "e_open_settings": {
+    "path": "Exploration/res/res_e_open_settings.png",
+    "search": [
+      466,
+      110,
+      170,
+      50
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_enter_choose_rarity": {
+    "path": "Exploration/res/res_e_enter_choose_rarity.png",
+    "search": [
+      34,
+      288,
+      62,
+      47
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_n_rarity": {
+    "path": "Exploration/res/res_e_n_rarity.png",
+    "search": [
+      42,
+      625,
+      46,
+      49
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_s_rarity": {
+    "path": "Exploration/res/res_e_s_rarity.png",
+    "search": [
+      33,
+      620,
+      63,
+      59
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_ratate_exsit": {
+    "path": "Exploration/res/res_e_ratate_exsit.png",
+    "search": [
+      108,
+      580,
+      995,
+      32
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_sure_button": {
+    "path": "Exploration/res/res_e_sure_button.png",
+    "search": [
+      1077,
+      367,
+      165,
+      152
+    ],
+    "threshold": 0.65,
+    "masked": false
+  },
+  "e_settings_button": {
+    "path": "Exploration/res/res_e_settings_button.png",
+    "search": [
+      37,
+      692,
+      53,
+      26
+    ],
+    "threshold": 0.65,
+    "masked": false
+  },
+  "normal_battle_button": {
+    "path": "Exploration/res/res_normal_battle_button.png",
+    "search": [
+      0,
+      0,
+      1279,
+      719
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "boss_battle_button": {
+    "path": "Exploration/res/res_boss_battle_button.png",
+    "search": [
+      0,
+      0,
+      1276,
+      719
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_reward": {
+    "path": "Exploration/res/res_battle_reward.png",
+    "search": [
+      1,
+      1,
+      1278,
+      718
+    ],
+    "threshold": 0.9,
+    "masked": false
+  },
+  "exploration_title": {
+    "path": "Exploration/res/res_exploration_title.png",
+    "search": [
+      1133,
+      124,
+      47,
+      43
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "battle_start": {
+    "path": "Exploration/res/res_battle_start.png",
+    "search": [
+      221,
+      677,
+      561,
+      41
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "red_close": {
+    "path": "Exploration/res/res_red_close.png",
+    "search": [
+      1021,
+      121,
+      54,
+      55
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "e_exit_confirm": {
+    "path": "Exploration/res/res_e_exit_confirm.png",
+    "search": [
+      694,
+      380,
+      163,
+      49
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "treasure_box_click": {
+    "path": "Exploration/res/res_treasure_box_click.png",
+    "search": [
+      11,
+      520,
+      378,
+      65
+    ],
+    "threshold": 0.65,
+    "masked": false
+  },
+  "swipe_end": {
+    "path": "Exploration/res/res_swipe_end.png",
+    "search": [
+      1213,
+      79,
+      66,
+      265
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "team_emoji": {
+    "path": "Exploration/res/res_team_emoji.png",
+    "search": [
+      4,
+      407,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exp_create_team": {
+    "path": "Exploration/res/res_exp_create_team.png",
+    "search": [
+      855,
+      546,
+      189,
+      151
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exp_create_ensure": {
+    "path": "Exploration/res/res_exp_create_ensure.png",
+    "search": [
+      516,
+      475,
+      244,
+      85
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exp_arrow_right": {
+    "path": "Exploration/res/res_exp_arrow_right.png",
+    "search": [
+      1178,
+      74,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exp_arrow_left": {
+    "path": "Exploration/res/res_exp_arrow_left.png",
+    "search": [
+      1178,
+      78,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "team_emoji_fight": {
+    "path": "Exploration/res/res_team_emoji_fight.png",
+    "search": [
+      18,
+      386,
+      74,
+      75
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "e_open_folder": {
+    "path": "Exploration/res/res_e_open_folder.png",
+    "search": [
+      1212,
+      88,
+      68,
+      123
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "check_main_title": {
+    "path": "Exploration/res/res_check_main_title.png",
+    "search": [
+      1069,
+      222,
+      113,
+      336
+    ],
+    "threshold": 0.85,
+    "masked": false
+  },
+  "check_play_title": {
+    "path": "Exploration/res/res_check_play_title.png",
+    "search": [
+      1065,
+      210,
+      190,
+      316
+    ],
+    "threshold": 0.85,
+    "masked": false
+  },
+  "gold_50": {
+    "path": "common/Component/GeneralBuff/gb/gb_gold_50.png",
+    "search": [
+      367,
+      120,
+      64,
+      391
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "gold_100": {
+    "path": "common/Component/GeneralBuff/gb/gb_gold_100.png",
+    "search": [
+      365,
+      121,
+      74,
+      407
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exp_50": {
+    "path": "common/Component/GeneralBuff/gb/gb_exp_50.png",
+    "search": [
+      365,
+      127,
+      70,
+      393
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exp_100": {
+    "path": "common/Component/GeneralBuff/gb/gb_exp_100.png",
+    "search": [
+      368,
+      126,
+      58,
+      386
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "rs_material": {
+    "path": "common/Component/ReplaceShikigami/rs/rs_rs_material.png",
+    "search": [
+      0,
+      265,
+      1072,
+      454
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "rs_n": {
+    "path": "common/Component/ReplaceShikigami/rs/rs_rs_n.png",
+    "search": [
+      0,
+      265,
+      1072,
+      454
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "rs_material_selected": {
+    "path": "common/Component/ReplaceShikigami/rs/rs_rs_material_selected.png",
+    "search": [
+      27,
+      620,
+      68,
+      65
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "rs_n_selected": {
+    "path": "common/Component/ReplaceShikigami/rs/rs_rs_n_selected.png",
+    "search": [
+      30,
+      620,
+      66,
+      60
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_confirm": {
+    "path": "common/GlobalGame/ui/ui_ui_confirm.png",
+    "search": [
+      643,
+      345,
+      231,
+      320
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_back_red": {
+    "path": "common/GlobalGame/ui/ui_ui_back_red.png",
+    "search": [
+      877,
+      15,
+      383,
+      254
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_confirm_samll": {
+    "path": "common/GlobalGame/ui/ui_ui_confirm_samll.png",
+    "search": [
+      558,
+      380,
+      265,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

@@ -1,0 +1,211 @@
+{
+  "orochi": {
+    "path": "Orochi/o/o_orochi.png",
+    "search": [
+      55,
+      104,
+      295,
+      406
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "form_team": {
+    "path": "Orochi/o/o_form_team.png",
+    "search": [
+      957,
+      582,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "orochi_lock": {
+    "path": "Orochi/o/o_orochi_lock.png",
+    "search": [
+      628,
+      646,
+      262,
+      60
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "orochi_unlock": {
+    "path": "Orochi/o/o_orochi_unlock.png",
+    "search": [
+      624,
+      645,
+      271,
+      59
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "orochi_fire": {
+    "path": "Orochi/o/o_orochi_fire.png",
+    "search": [
+      1122,
+      572,
+      131,
+      124
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "shi_records": {
+    "path": "Orochi/o/o_shi_records.png",
+    "search": [
+      842,
+      569,
+      48,
+      45
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "pet_present": {
+    "path": "Orochi/o/o_pet_present.png",
+    "search": [
+      873,
+      184,
+      62,
+      147
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "orochi_check_10": {
+    "path": "Orochi/o/o_orochi_check_10.png",
+    "search": [
+      896,
+      100,
+      269,
+      84
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "orochi_check_11": {
+    "path": "Orochi/o/o_orochi_check_11.png",
+    "search": [
+      896,
+      100,
+      269,
+      84
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "orochi_check_12": {
+    "path": "Orochi/o/o_orochi_check_12.png",
+    "search": [
+      896,
+      100,
+      269,
+      84
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "orochi_check_13": {
+    "path": "Orochi/o/o_orochi_check_13.png",
+    "search": [
+      896,
+      100,
+      269,
+      84
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "sougenbi_sougenbi": {
+    "path": "Sougenbi/s/s_s_sougenbi.png",
+    "search": [
+      412,
+      68,
+      231,
+      359
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "sougenbi_team_lock": {
+    "path": "Sougenbi/s/s_s_team_lock.png",
+    "search": [
+      667,
+      649,
+      167,
+      56
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "sougenbi_team_unlock": {
+    "path": "Sougenbi/s/s_s_team_unlock.png",
+    "search": [
+      669,
+      645,
+      164,
+      58
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "sougenbi_fire": {
+    "path": "Sougenbi/s/s_s_fire.png",
+    "search": [
+      1051,
+      580,
+      100,
+      100
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "sougenbi_check_sougenbi": {
+    "path": "Sougenbi/s/s_s_check_sougenbi.png",
+    "search": [
+      915,
+      80,
+      341,
+      134
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "sougenbi_fire_greed": {
+    "path": "Sougenbi/s/s_s_fire_greed.png",
+    "search": [
+      1039,
+      586,
+      124,
+      97
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "sougenbi_fire_anger": {
+    "path": "Sougenbi/s/s_s_fire_anger.png",
+    "search": [
+      1033,
+      574,
+      131,
+      115
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "sougenbi_fire_foolery": {
+    "path": "Sougenbi/s/s_s_fire_foolery.png",
+    "search": [
+      1024,
+      572,
+      142,
+      121
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

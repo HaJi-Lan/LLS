@@ -1,0 +1,585 @@
+{
+  "ball_fire": {
+    "path": "BondlingFairyland/ball/ball_ball_fire.png",
+    "search": [
+      1140,
+      575,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ball_unlock": {
+    "path": "BondlingFairyland/ball/ball_ball_unlock.png",
+    "search": [
+      714,
+      637,
+      31,
+      33
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ball_lock": {
+    "path": "BondlingFairyland/ball/ball_ball_lock.png",
+    "search": [
+      715,
+      637,
+      29,
+      32
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ball_help": {
+    "path": "BondlingFairyland/ball/ball_ball_help.png",
+    "search": [
+      963,
+      571,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "create_team": {
+    "path": "BondlingFairyland/ball/ball_create_team.png",
+    "search": [
+      569,
+      491,
+      141,
+      50
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ball_area": {
+    "path": "BondlingFairyland/ball/ball_ball_area.png",
+    "search": [
+      8,
+      582,
+      138,
+      137
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "check_area": {
+    "path": "BondlingFairyland/ball/ball_check_area.png",
+    "search": [
+      454,
+      337,
+      314,
+      170
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "bf_searsh": {
+    "path": "BondlingFairyland/bf/bf_bf_searsh.png",
+    "search": [
+      1102,
+      531,
+      176,
+      188
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "bf_lock": {
+    "path": "BondlingFairyland/bf/bf_bf_lock.png",
+    "search": [
+      826,
+      653,
+      24,
+      26
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "bf_unlock": {
+    "path": "BondlingFairyland/bf/bf_bf_unlock.png",
+    "search": [
+      822,
+      651,
+      28,
+      28
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "bf_store": {
+    "path": "BondlingFairyland/bf/bf_bf_store.png",
+    "search": [
+      261,
+      632,
+      57,
+      57
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "rally_later": {
+    "path": "BondlingFairyland/bf/bf_rally_later.png",
+    "search": [
+      367,
+      574,
+      254,
+      88
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "cap_success": {
+    "path": "BondlingFairyland/capture/capture_cap_success.png",
+    "search": [
+      210,
+      445,
+      22,
+      21
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "cap_failure": {
+    "path": "BondlingFairyland/capture/capture_cap_failure.png",
+    "search": [
+      1192,
+      608,
+      30,
+      39
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_fail": {
+    "path": "BondlingFairyland/capture/battle_fail.png",
+    "search": [
+      740,
+      267,
+      79,
+      84
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_fail_abandon": {
+    "path": "BondlingFairyland/capture/battle_fail_abandon.png",
+    "search": [
+      436,
+      606,
+      115,
+      36
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_success": {
+    "path": "BondlingFairyland/capture/battle_success.png",
+    "search": [
+      651,
+      203,
+      70,
+      81
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "cap_again": {
+    "path": "BondlingFairyland/capture/capture_cap_again.png",
+    "search": [
+      693,
+      572,
+      176,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_auto_true": {
+    "path": "BondlingFairyland/capture/capture_c_auto_true.png",
+    "search": [
+      749,
+      187,
+      79,
+      51
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_auto_false": {
+    "path": "BondlingFairyland/capture/capture_c_auto_false.png",
+    "search": [
+      745,
+      189,
+      88,
+      44
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_low_true": {
+    "path": "BondlingFairyland/capture/capture_c_low_true.png",
+    "search": [
+      514,
+      274,
+      51,
+      50
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_low_false": {
+    "path": "BondlingFairyland/capture/capture_c_low_false.png",
+    "search": [
+      513,
+      275,
+      48,
+      47
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_midum_true": {
+    "path": "BondlingFairyland/capture/capture_c_midum_true.png",
+    "search": [
+      653,
+      277,
+      49,
+      46
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_midum_false": {
+    "path": "BondlingFairyland/capture/capture_c_midum_false.png",
+    "search": [
+      654,
+      276,
+      49,
+      45
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_high_true": {
+    "path": "BondlingFairyland/capture/capture_c_high_true.png",
+    "search": [
+      792,
+      273,
+      49,
+      50
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_high_false": {
+    "path": "BondlingFairyland/capture/capture_c_high_false.png",
+    "search": [
+      792,
+      273,
+      51,
+      50
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_first_enable": {
+    "path": "BondlingFairyland/capture/capture_c_first_enable.png",
+    "search": [
+      500,
+      553,
+      49,
+      47
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_first_disable": {
+    "path": "BondlingFairyland/capture/capture_c_first_disable.png",
+    "search": [
+      702,
+      553,
+      49,
+      49
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "caption_ensure": {
+    "path": "BondlingFairyland/capture/capture_caption_ensure.png",
+    "search": [
+      652,
+      601,
+      153,
+      77
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "click_caption": {
+    "path": "BondlingFairyland/capture/capture_click_caption.png",
+    "search": [
+      48,
+      398,
+      97,
+      81
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_continuous_disable": {
+    "path": "BondlingFairyland/capture/capture_c_continuous_disable.png",
+    "search": [
+      702,
+      462,
+      50,
+      52
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_continuous_enable": {
+    "path": "BondlingFairyland/capture/capture_c_continuous_enable.png",
+    "search": [
+      500,
+      461,
+      47,
+      48
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_minimal_mode_enable": {
+    "path": "BondlingFairyland/capture/capture_c_minimal_mode_enable.png",
+    "search": [
+      757,
+      149,
+      63,
+      39
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "c_minimal_mode_disable": {
+    "path": "BondlingFairyland/capture/capture_c_minimal_mode_disable.png",
+    "search": [
+      758,
+      148,
+      62,
+      39
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "select_kuaqu_on": {
+    "path": "BondlingFairyland/invite/select_kuaqu_on.png",
+    "search": [
+      485,
+      124,
+      79,
+      31
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "select_friend_off": {
+    "path": "BondlingFairyland/invite/select_friend_off.png",
+    "search": [
+      366,
+      121,
+      78,
+      32
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "select_friend_on": {
+    "path": "BondlingFairyland/invite/select_friend_on.png",
+    "search": [
+      376,
+      121,
+      63,
+      38
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "select_kuaqu_off": {
+    "path": "BondlingFairyland/invite/select_kuaqu_off.png",
+    "search": [
+      490,
+      119,
+      68,
+      33
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "stone_enter": {
+    "path": "BondlingFairyland/stone/stone_stone_enter.png",
+    "search": [
+      1172,
+      444,
+      38,
+      41
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "stone_sure": {
+    "path": "BondlingFairyland/stone/stone_stone_sure.png",
+    "search": [
+      618,
+      614,
+      120,
+      52
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "buy_plus": {
+    "path": "BondlingFairyland/stone/buy_plus.png",
+    "search": [
+      765,
+      543,
+      43,
+      40
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "stone_close": {
+    "path": "BondlingFairyland/stone/stone_stone_close.png",
+    "search": [
+      888,
+      49,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exploration_goto_bondling_fairyland": {
+    "path": "common/GameUi/page/page_exploration_goto_bondling_fairyland.png",
+    "search": [
+      33,
+      619,
+      1150,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_goto_mall": {
+    "path": "common/GameUi/page/page_main_goto_mall.png",
+    "search": [
+      601,
+      606,
+      163,
+      85
+    ],
+    "threshold": 0.7,
+    "masked": true
+  },
+  "check_mall": {
+    "path": "common/GameUi/page/page_check_mall.png",
+    "search": [
+      1043,
+      397,
+      116,
+      155
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "check_mall_recommend": {
+    "path": "common/GameUi/page/page_check_mall_recommend.png",
+    "search": [
+      905,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "mall_sccales": {
+    "path": "RichMan/mall/navbar/navbar_mall_sccales.png",
+    "search": [
+      427,
+      621,
+      147,
+      92
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "mall_sccales_check": {
+    "path": "RichMan/mall/navbar/navbar_mall_sccales_check.png",
+    "search": [
+      409,
+      253,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "mall_bondlings_sure": {
+    "path": "RichMan/mall/navbar/navbar_mall_bondlings_sure.png",
+    "search": [
+      1194,
+      421,
+      69,
+      74
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "mall_bondlings_on": {
+    "path": "RichMan/mall/navbar/navbar_mall_bondlings_on.png",
+    "search": [
+      99,
+      417,
+      1021,
+      37
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_confirm_samll": {
+    "path": "common/GlobalGame/ui/ui_ui_confirm_samll.png",
+    "search": [
+      558,
+      380,
+      265,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "i_accept_jy": {
+    "path": "common/Component/GeneralInvite/gi/gi_i_accept_jy.png",
+    "search": [
+      231,
+      205,
+      75,
+      326
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "instance_confirm": {
+    "path": "common/GlobalGame/ui/ui_ui_confirm.png",
+    "search": [
+      643,
+      345,
+      231,
+      320
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

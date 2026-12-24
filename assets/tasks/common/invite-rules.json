@@ -1,0 +1,288 @@
+{
+  "add_1": {
+    "path": "common/Component/GeneralInvite/gi/gi_add_1.png",
+    "search": [
+      569,
+      196,
+      186,
+      161
+    ],
+    "threshold": 0.9,
+    "masked": false
+  },
+  "add_2": {
+    "path": "common/Component/GeneralInvite/gi/gi_add_2.png",
+    "search": [
+      970,
+      151,
+      193,
+      220
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "fire": {
+    "path": "common/Component/GeneralInvite/gi/gi_fire.png",
+    "search": [
+      1179,
+      602,
+      81,
+      74
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "fire_fail": {
+    "path": "common/Component/GeneralInvite/gi/gi_fire_fail.png",
+    "search": [
+      1177,
+      604,
+      81,
+      74
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "matching": {
+    "path": "common/Component/GeneralInvite/gi/gi_matching.png",
+    "search": [
+      51,
+      574,
+      52,
+      114
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "invite_ensure": {
+    "path": "common/Component/GeneralInvite/gi/gi_invite_ensure.png",
+    "search": [
+      473,
+      505,
+      409,
+      121
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "selected": {
+    "path": "common/Component/GeneralInvite/gi/gi_selected.png",
+    "search": [
+      326,
+      153,
+      609,
+      382
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "load_friend": {
+    "path": "common/Component/GeneralInvite/gi/gi_load_friend.png",
+    "search": [
+      709,
+      546,
+      134,
+      60
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "gi_in_room": {
+    "path": "common/Component/GeneralInvite/gi/gi_gi_in_room.png",
+    "search": [
+      92,
+      17,
+      213,
+      64
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "gi_emoji_1": {
+    "path": "common/Component/GeneralInvite/gi/gi_gi_emoji_1.png",
+    "search": [
+      27,
+      526,
+      55,
+      51
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "gi_emoji_2": {
+    "path": "common/Component/GeneralInvite/gi/gi_gi_emoji_1.png",
+    "search": [
+      27,
+      622,
+      55,
+      51
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "gi_speak": {
+    "path": "common/Component/GeneralInvite/gi/gi_gi_speak.png",
+    "search": [
+      23,
+      503,
+      82,
+      85
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "back_yellow": {
+    "path": "common/Component/GeneralInvite/gi/gi_back_yellow.png",
+    "search": [
+      19,
+      13,
+      58,
+      55
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "create_room": {
+    "path": "common/Component/GeneralRoom/gr/gr_create_room.png",
+    "search": [
+      396,
+      569,
+      813,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "create_ensure": {
+    "path": "common/Component/GeneralRoom/gr/gr_create_ensure.png",
+    "search": [
+      813,
+      560,
+      129,
+      63
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "create_ensure_2": {
+    "path": "common/Component/GeneralRoom/gr/gr_create_ensure_2.png",
+    "search": [
+      552,
+      489,
+      42,
+      55
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ensure_private": {
+    "path": "common/Component/GeneralRoom/gr/gr_ensure_private.png",
+    "search": [
+      748,
+      489,
+      36,
+      40
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ensure_private_2": {
+    "path": "common/Component/GeneralRoom/gr/gr_ensure_private_2.png",
+    "search": [
+      401,
+      409,
+      34,
+      40
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ensure_private_false": {
+    "path": "common/Component/GeneralRoom/gr/gr_ensure_private_false.png",
+    "search": [
+      747,
+      489,
+      37,
+      40
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ensure_private_false_2": {
+    "path": "common/Component/GeneralRoom/gr/gr_ensure_private_false_2.png",
+    "search": [
+      400,
+      408,
+      36,
+      38
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "gr_back_yellow": {
+    "path": "common/Component/GeneralRoom/gr/gr_gr_back_yellow.png",
+    "search": [
+      19,
+      13,
+      53,
+      53
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_confirm": {
+    "path": "common/GlobalGame/ui/ui_ui_confirm.png",
+    "search": [
+      643,
+      345,
+      231,
+      320
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_check": {
+    "path": "common/GlobalGame/ui/ui_ui_check.png",
+    "search": [
+      512,
+      329,
+      164,
+      78
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_uncheck": {
+    "path": "common/GlobalGame/ui/ui_ui_uncheck.png",
+    "search": [
+      497,
+      303,
+      216,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "check_team": {
+    "path": "common/GameUi/page/page_check_team.png",
+    "search": [
+      0,
+      563,
+      148,
+      139
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_cancel": {
+    "path": "common/GlobalGame/ui/ui_ui_cancel.png",
+    "search": [
+      356,
+      384,
+      275,
+      256
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

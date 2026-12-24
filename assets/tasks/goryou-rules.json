@@ -1,0 +1,57 @@
+{
+  "gr_fire": {
+    "path": "GoryouRealm/gr/gr_gr_fire.png",
+    "search": [
+      1051,
+      577,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "gr_lock": {
+    "path": "GoryouRealm/gr/gr_gr_lock.png",
+    "search": [
+      702,
+      655,
+      27,
+      32
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "gr_unlock": {
+    "path": "GoryouRealm/gr/gr_gr_unlock.png",
+    "search": [
+      703,
+      653,
+      26,
+      33
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exploration_goto_goryou_realm": {
+    "path": "common/GameUi/page/page_exploration_goto_goryou_realm.png",
+    "search": [
+      33,
+      619,
+      1150,
+      99
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "check_goryou": {
+    "path": "common/GameUi/page/page_check_goryou.png",
+    "search": [
+      880,
+      8,
+      30,
+      39
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

@@ -1,0 +1,4 @@
+/target/
+/LLS.exe
+/.lls-update-*/
+/.lls-update.lock

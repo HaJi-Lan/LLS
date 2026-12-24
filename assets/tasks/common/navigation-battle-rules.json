@@ -1,0 +1,805 @@
+{
+  "main_explore": {
+    "path": "common/GameUi/page/page_main_goto_exploration.png",
+    "search": [
+      243,
+      100,
+      933,
+      211
+    ],
+    "threshold": 0.8,
+    "masked": true
+  },
+  "explore": {
+    "path": "common/GameUi/page/page_check_exploration.png",
+    "search": [
+      1138,
+      134,
+      56,
+      50
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "soul_entry": {
+    "path": "common/GameUi/page/page_exploration_goto_soul_zone.png",
+    "search": [
+      33,
+      619,
+      1150,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "soul_page": {
+    "path": "common/GameUi/page/page_check_soul_zones.png",
+    "search": [
+      1158,
+      616,
+      103,
+      93
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "win": {
+    "path": "common/Component/GeneralBattle/gb/gb_win.png",
+    "search": [
+      296,
+      33,
+      414,
+      224
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "de_win": {
+    "path": "common/Component/GeneralBattle/gb/gb_de_win.png",
+    "search": [
+      239,
+      36,
+      399,
+      133
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "false": {
+    "path": "common/Component/GeneralBattle/gb/gb_false.png",
+    "search": [
+      413,
+      124,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "reward": {
+    "path": "common/Component/GeneralBattle/gb/gb_reward.png",
+    "search": [
+      547,
+      518,
+      172,
+      96
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "reward_gold": {
+    "path": "common/Component/GeneralBattle/gb/gb_reward_gold.png",
+    "search": [
+      254,
+      163,
+      797,
+      261
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "over_ghost": {
+    "path": "common/Component/GeneralBattle/gb/gb_over_ghost.png",
+    "search": [
+      697,
+      409,
+      89,
+      32
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info": {
+    "path": "common/Component/GeneralBattle/gb/gb_battle_info.png",
+    "search": [
+      210,
+      1,
+      147,
+      72
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "back": {
+    "path": "common/GlobalGame/ui/ui_ui_back_yellow.png",
+    "search": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_1": {
+    "path": "common/Component/Costume/main1/main1_main_goto_exploration_1.png",
+    "search": [
+      282,
+      127,
+      441,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_2": {
+    "path": "common/Component/Costume/main2/main2_main_goto_exploration_2.png",
+    "search": [
+      506,
+      166,
+      441,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_3": {
+    "path": "common/Component/Costume/main3/main3_main_goto_exploration_3.png",
+    "search": [
+      413,
+      113,
+      847,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_4": {
+    "path": "common/Component/Costume/main4/main4_main_goto_exploration_4.png",
+    "search": [
+      150,
+      201,
+      847,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_5": {
+    "path": "common/Component/Costume/main5/main5_main_goto_exploration_5.png",
+    "search": [
+      278,
+      101,
+      847,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_6": {
+    "path": "common/Component/Costume/main6/main6_main_goto_exploration_6.png",
+    "search": [
+      237,
+      136,
+      904,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_7": {
+    "path": "common/Component/Costume/main7/main7_main_goto_exploration_7.png",
+    "search": [
+      237,
+      137,
+      904,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_8": {
+    "path": "common/Component/Costume/main8/main8_main_goto_exploration_8.png",
+    "search": [
+      239,
+      125,
+      904,
+      100
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_explore_9": {
+    "path": "common/Component/Costume/main9/main9_main_goto_exploration_9.png",
+    "search": [
+      300,
+      60,
+      680,
+      200
+    ],
+    "threshold": 0.75,
+    "masked": false
+  },
+  "main_explore_10": {
+    "path": "common/Component/Costume/main10/main10_main_goto_exploration_10.png",
+    "search": [
+      193,
+      143,
+      904,
+      66
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "main_explore_11": {
+    "path": "common/Component/Costume/main11/main11_main_goto_exploration_11.png",
+    "search": [
+      192,
+      105,
+      904,
+      66
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "main_explore_12": {
+    "path": "common/Component/Costume/main12/main12_main_goto_exploration_12.png",
+    "search": [
+      192,
+      123,
+      904,
+      66
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "main_explore_13": {
+    "path": "common/Component/Costume/main13/main13_main_goto_exploration_13.png",
+    "search": [
+      543,
+      125,
+      57,
+      64
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "main_explore_14": {
+    "path": "common/Component/Costume/main14/main14_main_goto_exploration_14.png",
+    "search": [
+      551,
+      109,
+      237,
+      228
+    ],
+    "threshold": 0.7,
+    "masked": false
+  },
+  "main_explore_15": {
+    "path": "common/Component/Costume/main15/main15_main_goto_exploration_15.png",
+    "search": [
+      520,
+      130,
+      190,
+      180
+    ],
+    "threshold": 0.55,
+    "masked": false
+  },
+  "main_explore_16": {
+    "path": "common/Component/Costume/main16/main16_main_goto_exploration_16.png",
+    "search": [
+      680,
+      180,
+      130,
+      150
+    ],
+    "threshold": 0.55,
+    "masked": false
+  },
+  "main_explore_17_a": {
+    "path": "common/Component/Costume/main17/main17_main_goto_exploration_17_a.png",
+    "search": [
+      680,
+      180,
+      130,
+      150
+    ],
+    "threshold": 0.55,
+    "masked": false
+  },
+  "main_explore_17_b": {
+    "path": "common/Component/Costume/main17/main17_main_goto_exploration_17_b.png",
+    "search": [
+      667,
+      180,
+      143,
+      106
+    ],
+    "threshold": 0.55,
+    "masked": false
+  },
+  "main_explore_17_c": {
+    "path": "common/Component/Costume/main17/main17_main_goto_exploration_17_c.png",
+    "search": [
+      680,
+      180,
+      125,
+      110
+    ],
+    "threshold": 0.55,
+    "masked": false
+  },
+  "battle_info_1": {
+    "path": "common/Component/CostumeBattle/battle1/battle1_battle_info_1.png",
+    "search": [
+      210,
+      1,
+      147,
+      72
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_2": {
+    "path": "common/Component/CostumeBattle/battle2/battle2_battle_info_2.png",
+    "search": [
+      211,
+      0,
+      145,
+      61
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_3": {
+    "path": "common/Component/CostumeBattle/battle3/battle3_battle_info_3.png",
+    "search": [
+      211,
+      0,
+      145,
+      60
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_4": {
+    "path": "common/Component/CostumeBattle/battle4/battle4_battle_info_4.png",
+    "search": [
+      212,
+      0,
+      139,
+      59
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_5": {
+    "path": "common/Component/CostumeBattle/battle5/battle5_battle_info_5.png",
+    "search": [
+      212,
+      0,
+      147,
+      57
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_6": {
+    "path": "common/Component/CostumeBattle/battle6/battle6_battle_info_6.png",
+    "search": [
+      213,
+      0,
+      144,
+      57
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_7": {
+    "path": "common/Component/CostumeBattle/battle7/battle7_battle_info_7.png",
+    "search": [
+      214,
+      0,
+      141,
+      57
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "win_8": {
+    "path": "common/Component/CostumeBattle/battle8/battle8_win_8.png",
+    "search": [
+      296,
+      33,
+      414,
+      224
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "de_win_8": {
+    "path": "common/Component/CostumeBattle/battle8/battle8_de_win_8.png",
+    "search": [
+      239,
+      36,
+      399,
+      198
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "false_8": {
+    "path": "common/Component/CostumeBattle/battle8/battle8_false_8.png",
+    "search": [
+      346,
+      96,
+      184,
+      120
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_8": {
+    "path": "common/Component/CostumeBattle/battle8/battle8_battle_info_8.png",
+    "search": [
+      212,
+      0,
+      143,
+      57
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_9": {
+    "path": "common/Component/CostumeBattle/battle9/battle9_battle_info_9.png",
+    "search": [
+      212,
+      1,
+      145,
+      60
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_10": {
+    "path": "common/Component/CostumeBattle/battle10/battle10_battle_info_10.png",
+    "search": [
+      208,
+      0,
+      147,
+      58
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_11": {
+    "path": "common/Component/CostumeBattle/battle11/battle11_battle_info_11.png",
+    "search": [
+      142,
+      0,
+      169,
+      71
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "win_12": {
+    "path": "common/Component/CostumeBattle/battle12/battle12_win_12.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "de_win_12": {
+    "path": "common/Component/CostumeBattle/battle12/battle12_de_win_12.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "false_12": {
+    "path": "common/Component/CostumeBattle/battle12/battle12_false_12.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_12": {
+    "path": "common/Component/CostumeBattle/battle12/battle12_battle_info_12.png",
+    "search": [
+      215,
+      0,
+      142,
+      58
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "win_13": {
+    "path": "common/Component/CostumeBattle/battle13/battle13_win_13.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "de_win_13": {
+    "path": "common/Component/CostumeBattle/battle13/battle13_de_win_13.png",
+    "search": [
+      386,
+      0,
+      480,
+      231
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "false_13": {
+    "path": "common/Component/CostumeBattle/battle13/battle13_false_13.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_13": {
+    "path": "common/Component/CostumeBattle/battle13/battle13_battle_info_13.png",
+    "search": [
+      215,
+      0,
+      142,
+      58
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "win_14": {
+    "path": "common/Component/CostumeBattle/battle14/battle14_win_14.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "de_win_14": {
+    "path": "common/Component/CostumeBattle/battle14/battle14_de_win_14.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "false_14": {
+    "path": "common/Component/CostumeBattle/battle14/battle14_false_14.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_14": {
+    "path": "common/Component/CostumeBattle/battle14/battle14_battle_info_14.png",
+    "search": [
+      215,
+      0,
+      142,
+      58
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "win_15": {
+    "path": "common/Component/CostumeBattle/battle15/battle15_win_15.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "de_win_15": {
+    "path": "common/Component/CostumeBattle/battle15/battle15_de_win_15.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "false_15": {
+    "path": "common/Component/CostumeBattle/battle15/battle15_false_15.png",
+    "search": [
+      390,
+      30,
+      510,
+      290
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_info_15": {
+    "path": "common/Component/CostumeBattle/battle15/battle15_battle_info_15.png",
+    "search": [
+      215,
+      0,
+      142,
+      58
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "reward_1": {
+    "path": "common/Component/CostumeBattleScene/bs1/bs1_reward_1.png",
+    "search": [
+      451,
+      413,
+      372,
+      226
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "main_goto_guild": {
+    "path": "common/GameUi/page/page_main_goto_guild.png",
+    "search": [
+      473,
+      588,
+      196,
+      127
+    ],
+    "threshold": 0.7,
+    "masked": true
+  },
+  "check_guild": {
+    "path": "common/GameUi/page/page_check_guild.png",
+    "search": [
+      1072,
+      630,
+      49,
+      46
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "check_shrin": {
+    "path": "common/GameUi/page/page_check_shrin.png",
+    "search": [
+      56,
+      73,
+      84,
+      138
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "guild_to_shrin": {
+    "path": "common/GameUi/page/page_guild_to_shrin.png",
+    "search": [
+      840,
+      602,
+      302,
+      113
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "plant_tree_close": {
+    "path": "common/KekkaiUtilize/realm/realm_plant_tree_close.png",
+    "search": [
+      711,
+      52,
+      169,
+      125
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ryou_shenshe": {
+    "path": "common/GameUi/page/res_ryou_shenshe.png",
+    "search": [
+      872,
+      659,
+      62,
+      25
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit": {
+    "path": "common/Component/GeneralBattle/gb/gb_exit.png",
+    "search": [
+      14,
+      12,
+      43,
+      41
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "back_circle": {
+    "path": "common/GlobalGame/ui/ui_ui_back_circle.png",
+    "search": [
+      0,
+      0,
+      95,
+      101
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "global_back_red": {
+    "path": "common/GlobalGame/ui/ui_ui_back_red.png",
+    "search": [
+      877,
+      15,
+      383,
+      254
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_confirm_small": {
+    "path": "common/GlobalGame/ui/ui_ui_confirm_samll.png",
+    "search": [
+      558,
+      380,
+      265,
+      99
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "ui_ignore": {
+    "path": "common/GlobalGame/gg/gg_g_ignore.png",
+    "search": [
+      725,
+      40,
+      197,
+      142
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}

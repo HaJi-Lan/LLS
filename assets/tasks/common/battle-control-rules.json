@@ -1,0 +1,156 @@
+{
+  "i_accept": {
+    "path": "common/Component/GeneralInvite/gi/gi_i_accept.png",
+    "search": [
+      113,
+      225,
+      63,
+      280
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "i_accept_default": {
+    "path": "common/Component/GeneralInvite/gi/gi_i_accept_default.png",
+    "search": [
+      205,
+      223,
+      61,
+      297
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "buff_1": {
+    "path": "common/Component/GeneralBuff/gb/gb_buff_1.png",
+    "search": [
+      344,
+      14,
+      128,
+      76
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "buff_exploration": {
+    "path": "common/Component/GeneralBuff/gb/gb_buff_exploration.png",
+    "search": [
+      386,
+      12,
+      74,
+      70
+    ],
+    "threshold": 0.8,
+    "masked": true
+  },
+  "awake": {
+    "path": "common/Component/GeneralBuff/gb/gb_awake.png",
+    "search": [
+      360,
+      107,
+      80,
+      447
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "soul": {
+    "path": "common/Component/GeneralBuff/gb/gb_soul.png",
+    "search": [
+      361,
+      121,
+      71,
+      388
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "open_yellow": {
+    "path": "common/Component/GeneralBuff/gb/gb_open_yellow.png",
+    "search": [
+      766,
+      133,
+      35,
+      366
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "close_red": {
+    "path": "common/Component/GeneralBuff/gb/gb_close_red.png",
+    "search": [
+      764,
+      134,
+      38,
+      369
+    ],
+    "threshold": 0.6,
+    "masked": false
+  },
+  "cloud": {
+    "path": "common/Component/GeneralBuff/gb/gb_cloud.png",
+    "search": [
+      313,
+      484,
+      158,
+      75
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "prepare_highlight": {
+    "path": "common/Component/GeneralBattle/gb/gb_prepare_highlight.png",
+    "search": [
+      1110,
+      500,
+      169,
+      200
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "battle_state_info": {
+    "path": "common/Component/GeneralBattle/gb/gb_battle_state_info.png",
+    "search": [
+      483,
+      18,
+      337,
+      102
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "greed_ghost": {
+    "path": "common/Component/GeneralBattle/gb/gb_greed_ghost.png",
+    "search": [
+      56,
+      40,
+      45,
+      45
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "disable_7days_diff_soul": {
+    "path": "common/Component/GeneralBattle/gb/gb_disable_7days_diff_soul.png",
+    "search": [
+      524,
+      325,
+      70,
+      71
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "confirm_close_diff_soul": {
+    "path": "common/Component/GeneralBattle/gb/gb_confirm_close_diff_soul.png",
+    "search": [
+      517,
+      374,
+      226,
+      112
+    ],
+    "threshold": 0.8,
+    "masked": false
+  }
+}
