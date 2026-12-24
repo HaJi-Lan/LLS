@@ -35,6 +35,7 @@ struct Asset {
     digest: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct Update {
     pub version: String,
     url: String,
@@ -150,7 +151,31 @@ fn update_from_release(release: Release) -> Result<Option<Update>, String> {
     }))
 }
 
-pub fn download(update: &Update) -> Result<tempfile::TempDir, String> {
+pub enum DownloadSource {
+    GitHub,
+    Mirror,
+    GitHubFallback,
+}
+
+fn mirror_url(prefix: &str, official_url: &str) -> Result<String, String> {
+    let host = prefix
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next());
+    if host.is_none_or(|host| host.is_empty() || host.contains('@'))
+        || prefix.contains(['?', '#', '\\'])
+        || prefix
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return Err("镜像前缀须为 HTTPS 地址，不能包含账号、查询参数或片段".into());
+    }
+    Ok(format!("{}/{official_url}", prefix.trim_end_matches('/')))
+}
+
+pub fn download(
+    update: &Update,
+    mirror: &str,
+) -> Result<(tempfile::TempDir, DownloadSource), String> {
     let executable = env::current_exe().map_err(|error| error.to_string())?;
     if executable.file_name().and_then(|name| name.to_str()) != Some("LLS.exe") {
         return Err("请从名为 LLS.exe 的程序安装更新".into());
@@ -161,12 +186,53 @@ pub fn download(update: &Update) -> Result<tempfile::TempDir, String> {
         .tempdir_in(root)
         .map_err(|error| format!("无法创建更新目录：{error}"))?;
     let package = stage.path().join(PACKAGE);
+    let source = fetch_package(&package, update, mirror, |url| {
+        download_file(url, &package, update.size)
+    })?;
+    let payload = stage.path().join("payload");
+    extract_package(&package, &payload).map_err(|error| format!("解压更新包失败：{error}"))?;
+    fs::remove_file(package).map_err(|error| error.to_string())?;
+    fs::copy(executable, stage.path().join("update-helper.exe"))
+        .map_err(|error| error.to_string())?;
+    Ok((stage, source))
+}
+
+fn fetch_package(
+    package: &Path,
+    update: &Update,
+    mirror: &str,
+    mut fetch: impl FnMut(&str) -> Result<(), String>,
+) -> Result<DownloadSource, String> {
+    let mut attempt = |url: &str| {
+        File::create(package).map_err(|error| format!("无法写入更新包：{error}"))?;
+        fetch(url)?;
+        verify_package(package, update).map_err(|error| format!("校验更新包失败：{error}"))
+    };
+    let mirror = mirror.trim();
+    if mirror.is_empty() {
+        attempt(&update.url)?;
+        return Ok(DownloadSource::GitHub);
+    }
+
+    match mirror_url(mirror, &update.url).and_then(|url| attempt(&url)) {
+        Ok(()) => Ok(DownloadSource::Mirror),
+        Err(mirror_error) => {
+            attempt(&update.url).map_err(|error| {
+                format!("镜像下载失败：{mirror_error}\nGitHub 下载失败：{error}")
+            })?;
+            Ok(DownloadSource::GitHubFallback)
+        }
+    }
+}
+
+fn download_file(url: &str, package: &Path, size: u64) -> Result<(), String> {
     let output = curl()?
-        .args(["--fail", "--max-time", "600", "--max-filesize"])
-        .arg(update.size.to_string())
+        .args(["--fail", "--globoff", "--max-time", "600", "--max-filesize"])
+        .arg(size.to_string())
         .arg("--output")
-        .arg(&package)
-        .arg(&update.url)
+        .arg(package)
+        .arg("--url")
+        .arg(url)
         .output()
         .map_err(|error| error.to_string())?;
     if !output.status.success() {
@@ -175,13 +241,7 @@ pub fn download(update: &Update) -> Result<tempfile::TempDir, String> {
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    verify_package(&package, update).map_err(|error| format!("校验更新包失败：{error}"))?;
-    let payload = stage.path().join("payload");
-    extract_package(&package, &payload).map_err(|error| format!("解压更新包失败：{error}"))?;
-    fs::remove_file(package).map_err(|error| error.to_string())?;
-    fs::copy(executable, stage.path().join("update-helper.exe"))
-        .map_err(|error| error.to_string())?;
-    Ok(stage)
+    Ok(())
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -449,6 +509,81 @@ mod tests {
         })
         .unwrap()
         .is_none());
+    }
+
+    #[test]
+    fn chooses_a_verified_download_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join(PACKAGE);
+        let official =
+            "https://github.com/HaJi-Lan/LLS/releases/download/v1.0.0/LLS-windows-x64.zip";
+        let mirror = "https://mirror.example.com/cache/";
+        let accelerated = format!("https://mirror.example.com/cache/{official}");
+        let expected = b"valid package";
+        let update = Update {
+            version: "v1.0.0".into(),
+            url: official.into(),
+            size: expected.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(expected)),
+        };
+
+        for (prefix, mirror_payload, requests) in [
+            ("  ", Ok(expected.as_slice()), vec![official]),
+            (
+                "http://mirror.example.com",
+                Ok(expected.as_slice()),
+                vec![official],
+            ),
+            (mirror, Ok(expected.as_slice()), vec![accelerated.as_str()]),
+            (mirror, Err("timeout"), vec![accelerated.as_str(), official]),
+            (mirror, Ok(b"partial"), vec![accelerated.as_str(), official]),
+            (
+                mirror,
+                Ok(b"bogus package"),
+                vec![accelerated.as_str(), official],
+            ),
+        ] {
+            let mut urls = Vec::new();
+            let source = fetch_package(&package, &update, prefix, |url| {
+                urls.push(url.to_owned());
+                assert_eq!(fs::metadata(&package).unwrap().len(), 0);
+                if url == official {
+                    fs::write(&package, expected).unwrap();
+                } else {
+                    match mirror_payload {
+                        Ok(bytes) => fs::write(&package, bytes).unwrap(),
+                        Err(error) => {
+                            fs::write(&package, b"interrupted").unwrap();
+                            return Err(error.into());
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(urls, requests);
+            assert_eq!(fs::read(&package).unwrap(), expected);
+            match source {
+                DownloadSource::GitHub => assert!(prefix.trim().is_empty()),
+                DownloadSource::Mirror => assert_eq!(urls, [accelerated.as_str()]),
+                DownloadSource::GitHubFallback => {
+                    assert!(!prefix.trim().is_empty());
+                    assert_eq!(urls.last().unwrap(), official);
+                }
+            }
+        }
+
+        let error = fetch_package(&package, &update, mirror, |url| {
+            Err(if url == official {
+                "official error"
+            } else {
+                "mirror error"
+            }
+            .into())
+        })
+        .err()
+        .expect("both sources failed");
+        assert!(error.contains("mirror error") && error.contains("official error"));
     }
 
     #[test]

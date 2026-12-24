@@ -89,7 +89,7 @@ const BATTLE_SCENES: [Choice; 2] = [
 pub fn show(
     ui: &mut egui::Ui,
     config: &mut GlobalConfig,
-    update_section: impl FnOnce(&mut egui::Ui),
+    update_section: impl FnOnce(&mut egui::Ui, &mut String) -> bool,
 ) -> bool {
     let mut changed = false;
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -97,7 +97,7 @@ pub fn show(
             ui.set_min_width(ui.available_width());
             ui.label(theme::heading("全局配置", 31.0));
         });
-        update_section(ui);
+        changed |= update_section(ui, &mut config.update_mirror);
         ui.columns(2, |columns| {
             theme::section(&mut columns[0], "突发检测", true, |ui| {
                 changed |= choice_row(ui, "协作邀请", &mut config.friend_invitation, &INVITATIONS);

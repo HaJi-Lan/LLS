@@ -6,7 +6,7 @@ use std::{
 use eframe::egui;
 
 use super::theme;
-use crate::update::{self, Update};
+use crate::update::{self, DownloadSource, Update};
 
 #[derive(Default)]
 pub struct Panel {
@@ -18,7 +18,7 @@ pub struct Panel {
 
 enum Outcome {
     Checked(Option<Update>),
-    Downloaded(tempfile::TempDir),
+    Downloaded(tempfile::TempDir, DownloadSource),
 }
 
 impl Panel {
@@ -35,7 +35,7 @@ impl Panel {
         self.status = status.into();
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, running: bool) -> bool {
+    pub fn show(&mut self, ui: &mut egui::Ui, running: bool, mirror: &mut String) -> (bool, bool) {
         if let Some(receiver) = &self.pending {
             let result = match receiver.try_recv() {
                 Ok(result) => Some(result),
@@ -55,17 +55,35 @@ impl Panel {
                         status
                     }
                     Ok(Outcome::Checked(None)) => "当前已经是最新正式版本。".into(),
-                    Ok(Outcome::Downloaded(stage)) => {
+                    Ok(Outcome::Downloaded(stage, source)) => {
                         self.ready = Some(stage);
-                        "更新包已下载并校验。".into()
+                        match source {
+                            DownloadSource::GitHub => "已从 GitHub 下载更新包并通过校验。",
+                            DownloadSource::Mirror => "已从镜像下载更新包并通过校验。",
+                            DownloadSource::GitHubFallback => {
+                                "镜像下载失败或校验未通过，已从 GitHub 下载并通过校验。"
+                            }
+                        }
+                        .into()
                     }
                     Err(error) => error,
                 };
             }
         }
         let mut restart = false;
+        let mut changed = false;
         theme::section(ui, "软件更新", true, |ui| {
             ui.label(format!("当前版本 v{}", update::VERSION));
+            ui.label("文件加速镜像（可选）");
+            changed = ui
+                .add_enabled(
+                    self.pending.is_none(),
+                    egui::TextEdit::singleline(mirror)
+                        .desired_width(360.0)
+                        .hint_text("https://mirror.example.com"),
+                )
+                .changed();
+            ui.weak("填写支持拼接 GitHub 下载链接的 HTTPS 镜像前缀。留空时从 GitHub 下载。");
             if !self.status.is_empty() {
                 ui.label(&self.status);
             }
@@ -97,13 +115,15 @@ impl Panel {
                         update::check().map(Outcome::Checked)
                     });
                 } else if self.available.is_some() && ui.button("下载更新").clicked() {
-                    let update = self.available.take().expect("update is available");
+                    let update = self.available.clone().expect("update is available");
+                    let mirror = mirror.clone();
                     self.start("正在下载、校验并解压更新包…", move || {
-                        update::download(&update).map(Outcome::Downloaded)
+                        update::download(&update, &mirror)
+                            .map(|(stage, source)| Outcome::Downloaded(stage, source))
                     });
                 }
             });
         });
-        restart
+        (restart, changed)
     }
 }

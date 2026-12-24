@@ -459,11 +459,16 @@ impl eframe::App for LlsApp {
             let changed = egui::CentralPanel::default()
                 .frame(ui::theme::canvas(egui::Margin::same(18.0)))
                 .show(context, |ui| {
-                    ui::global_config::show(ui, &mut self.global_config, |_ui| {
+                    ui::global_config::show(ui, &mut self.global_config, |_ui, _mirror| {
                         #[cfg(windows)]
                         {
-                            restart = self.updater.show(_ui, running_any);
+                            let (should_restart, changed) =
+                                self.updater.show(_ui, running_any, _mirror);
+                            restart = should_restart;
+                            changed
                         }
+                        #[cfg(not(windows))]
+                        false
                     })
                 })
                 .inner;

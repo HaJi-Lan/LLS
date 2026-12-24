@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GlobalConfig {
+    pub update_mirror: String,
     pub friend_invitation: String,
     pub when_network_abnormal: String,
     pub when_network_error: String,
@@ -23,6 +24,7 @@ pub struct GlobalConfig {
 impl Default for GlobalConfig {
     fn default() -> Self {
         Self {
+            update_mirror: String::new(),
             friend_invitation: "accept".into(),
             when_network_abnormal: "wait_10s".into(),
             when_network_error: "restart".into(),
@@ -91,5 +93,6 @@ mod tests {
             serde_json::from_str(r#"{"friend_invitation":"ignore"}"#).unwrap();
         assert_eq!(config.friend_invitation, "ignore");
         assert_eq!(config.costume_battle, "costume_battle_default");
+        assert!(config.update_mirror.is_empty());
     }
 }
