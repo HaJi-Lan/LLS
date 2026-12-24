@@ -2,22 +2,6 @@
 
 LLS 是使用 Rust 编写的阴阳师任务面板，提供 MuMu ADB 与桌面端游戏窗口自动发现、任务配置绑定及独立运行框架。界面使用 eframe/egui 实现，按面板、连接、配置、任务目录和运行时模块拆分。
 
-## 构建
-
-需要安装 Rust stable 工具链。Windows 下在项目根目录运行：
-
-```powershell
-cargo build --release
-```
-
-可执行文件位于 `target/release/LLS.exe`。
-
-## 软件更新
-
-在「全局配置 → 软件更新」检查 GitHub Release，下载后可选择安装并重启。安装前需停止所有任务。更新包同时替换程序和随包发布的 `assets/`，任务配置和全局配置从 `%APPDATA%\LLS` 继续读取。旧程序和素材备份在程序目录下最近一次 `.lls-update-*/previous/`。
-
-发布 Windows x64 版时，先提高 `Cargo.toml` 中的版本号并同步 `Cargo.lock`，再运行 `powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1`。将脚本生成的 `LLS-windows-x64.zip` 上传到 HaJi-Lan/LLS 对应版本的正式 Release，例如 `v0.1.1`。客户端以正式 Release 的版本号、文件大小和 GitHub 提供的 SHA-256 摘要校验更新包。
-
 ## 连接与任务配置
 
 在顶部选择配置，从左侧选择任务，在中间调整任务设置。右侧的「运行日志」与「窗口绑定」随顶部配置切换。
