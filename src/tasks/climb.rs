@@ -21,6 +21,8 @@ const PASS_COUNT: [u32; 4] = [1174, 11, 62, 44];
 const AP_COUNT: [u32; 4] = [777, 12, 83, 45];
 const BOSS_STAMINA: [u32; 4] = [1155, 12, 82, 44];
 const BOSS_PROGRESS: [u32; 4] = [1110, 637, 145, 50];
+const BOSS_BATTLE_SECONDS: u64 = 180;
+const BOSS_RESULT_GRACE_SECONDS: u64 = 15;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -31,6 +33,7 @@ pub struct ClimbSettings {
     pub pass_limit: u32,
     pub ap_limit: u32,
     pub boss_limit: u32,
+    pub time_limit_seconds: Option<u32>,
     pub ap_first: bool,
     pub random_input: bool,
     pub random_pause: bool,
@@ -45,6 +48,7 @@ impl Default for ClimbSettings {
             pass_limit: 50,
             ap_limit: 300,
             boss_limit: 50,
+            time_limit_seconds: None,
             ap_first: false,
             random_input: false,
             random_pause: false,
@@ -71,8 +75,14 @@ impl ClimbSettings {
         if self.modes().next().is_none() {
             return Err("请至少开启一种爬塔模式");
         }
-        if self.modes().any(|(_, limit)| !(1..=9999).contains(&limit)) {
-            return Err("爬塔次数需要介于 1 和 9999 之间");
+        if self.modes().any(|(_, limit)| limit > 9999) {
+            return Err("爬塔次数需要介于 0 和 9999 之间");
+        }
+        if self
+            .time_limit_seconds
+            .is_some_and(|seconds| !(1..=86_400).contains(&seconds))
+        {
+            return Err("爬塔总时长需要介于 1 和 86400 秒之间");
         }
         Ok(())
     }
@@ -112,6 +122,9 @@ pub struct ClimbRun {
     completed: Vec<u32>,
     index: usize,
     phase: Phase,
+    outcome: Option<bool>,
+    boss_grace_reported: bool,
+    run_deadline: Option<Instant>,
     deadline: Instant,
     next_input: Instant,
     next_ocr: Instant,
@@ -124,7 +137,7 @@ pub struct ClimbRun {
 impl ClimbRun {
     pub fn new(settings: &ClimbSettings, config: &GlobalConfig) -> Result<Self, String> {
         settings.validate()?;
-        let modes: Vec<_> = settings.modes().collect();
+        let modes: Vec<_> = settings.modes().filter(|&(_, limit)| limit != 0).collect();
         let completed = vec![0; modes.len()];
         let mut rules = Templates::load(include_str!(
             "../../assets/tasks/common/navigation-battle-rules.json"
@@ -156,6 +169,11 @@ impl ClimbRun {
             completed,
             index: 0,
             phase: Phase::Navigate,
+            outcome: None,
+            boss_grace_reported: false,
+            run_deadline: settings
+                .time_limit_seconds
+                .map(|seconds| now + Duration::from_secs(seconds.into())),
             deadline: now + Duration::from_secs(90),
             next_input: now,
             next_ocr: now,
@@ -177,12 +195,19 @@ impl ClimbRun {
 
     pub fn pause_for(&mut self, duration: Duration) {
         self.deadline += duration;
+        if let Some(deadline) = &mut self.run_deadline {
+            *deadline += duration;
+        }
         self.next_input += duration;
         self.next_ocr += duration;
     }
 
     fn enter(&mut self, phase: Phase, now: Instant, seconds: u64) {
         self.phase = phase;
+        if matches!(phase, Phase::Navigate | Phase::Starting) {
+            self.outcome = None;
+            self.boss_grace_reported = false;
+        }
         self.deadline = now + Duration::from_secs(seconds);
     }
 
@@ -216,7 +241,20 @@ impl ClimbRun {
         now: Instant,
     ) -> Result<Action, String> {
         let mode = self.modes.get(self.index).map(|&(mode, _)| mode);
+        if mode.is_some()
+            && self.phase == Phase::Navigate
+            && self.run_deadline.is_some_and(|deadline| now >= deadline)
+        {
+            self.index = self.modes.len();
+            self.enter(Phase::Navigate, now, 90);
+            return Ok(Action::Progress(
+                "当期爬塔 · 已达到总时长上限，返回庭院".into(),
+            ));
+        }
         if now >= self.deadline {
+            if mode == Some(Mode::Boss) && matches!(self.phase, Phase::Starting | Phase::Fighting) {
+                return Err("偿还之夜 · 战斗已达 180 秒，额外等待 15 秒仍未检测到结算".into());
+            }
             let label = mode.map_or("返回庭院", Mode::label);
             return Err(format!("当期爬塔 · {label} · 等待页面或战斗超时"));
         }
@@ -233,11 +271,24 @@ impl ClimbRun {
                 Some(&self.control),
             )
         }) {
+            if self.phase != Phase::Navigate && outcome.is_some() {
+                self.outcome = outcome;
+            }
             if self.phase == Phase::Fighting || (self.phase == Phase::Starting && outcome.is_some())
             {
                 self.enter(Phase::Settling, now, 45);
             }
             return Ok(Action::Click(point));
+        }
+        if mode == Some(Mode::Boss)
+            && matches!(self.phase, Phase::Starting | Phase::Fighting)
+            && now + Duration::from_secs(BOSS_RESULT_GRACE_SECONDS) >= self.deadline
+            && !self.boss_grace_reported
+        {
+            self.boss_grace_reported = true;
+            return Ok(Action::Progress(
+                "偿还之夜 · 战斗已达 180 秒，等待结算".into(),
+            ));
         }
 
         let hud = self.control.battle_hud(frame)
@@ -247,7 +298,11 @@ impl ClimbRun {
                 .is_some();
         if hud {
             if self.phase == Phase::Starting {
-                self.enter(Phase::Fighting, now, 300);
+                if mode == Some(Mode::Boss) {
+                    self.phase = Phase::Fighting;
+                } else {
+                    self.enter(Phase::Fighting, now, 300);
+                }
             }
             return if self.phase == Phase::Fighting {
                 self.control.battle_input(frame, now, read)
@@ -316,9 +371,23 @@ impl ClimbRun {
         };
         if matches!(self.phase, Phase::Fighting | Phase::Settling) {
             if page_mode.is_some() || map || hub {
-                self.completed[self.index] += 1;
+                let outcome = self.outcome;
+                if outcome == Some(true) {
+                    self.completed[self.index] += 1;
+                }
                 self.enter(Phase::Navigate, now, 75);
                 self.pause_checked = false;
+                if outcome != Some(true) {
+                    let reason = if outcome == Some(false) {
+                        "战斗失败"
+                    } else {
+                        "未确认战斗结果"
+                    };
+                    return Ok(Action::Progress(format!(
+                        "{} · {reason}，本场未计数",
+                        mode.label()
+                    )));
+                }
                 let count = self.completed[self.index];
                 let limit = self.modes[self.index].1;
                 if count >= limit {
@@ -372,7 +441,12 @@ impl ClimbRun {
                     }
                 }
                 self.control.reset_battle();
-                self.enter(Phase::Starting, now, 30);
+                let seconds = if mode == Mode::Boss {
+                    BOSS_BATTLE_SECONDS + BOSS_RESULT_GRACE_SECONDS
+                } else {
+                    30
+                };
+                self.enter(Phase::Starting, now, seconds);
             }
             return Ok(Action::Click(challenge));
         }
@@ -558,6 +632,7 @@ mod tests {
             ],
         );
         let result = draw(&run, &[("boss_climb_result", 218, 105)]);
+        let failed = draw(&run, &[("false", 413, 124)]);
         let mut read = |crop: &RgbImage, _| {
             Ok(text(if crop.width() == BOSS_PROGRESS[2] {
                 "1/200"
@@ -569,6 +644,20 @@ mod tests {
             run.advance(&boss, false, &mut read, now),
             Ok(Action::Click(_))
         ));
+        assert!(matches!(
+            run.advance(&failed, false, &mut read, now),
+            Ok(Action::Click(_))
+        ));
+        assert!(matches!(
+            run.advance(&boss, false, &mut read, now),
+            Ok(Action::Progress(message)) if message.contains("本场未计数")
+        ));
+        assert_eq!(run.completed, [0]);
+        assert!(matches!(
+            run.advance(&boss, false, &mut read, now + Duration::from_secs(1)),
+            Ok(Action::Click(_))
+        ));
+        let now = now + Duration::from_secs(1);
         for _ in 0..2 {
             assert!(matches!(
                 run.advance(&result, false, &mut read, now),

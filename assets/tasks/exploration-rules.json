@@ -516,50 +516,6 @@
     "threshold": 0.85,
     "masked": false
   },
-  "gold_50": {
-    "path": "common/Component/GeneralBuff/gb/gb_gold_50.png",
-    "search": [
-      367,
-      120,
-      64,
-      391
-    ],
-    "threshold": 0.8,
-    "masked": false
-  },
-  "gold_100": {
-    "path": "common/Component/GeneralBuff/gb/gb_gold_100.png",
-    "search": [
-      365,
-      121,
-      74,
-      407
-    ],
-    "threshold": 0.8,
-    "masked": false
-  },
-  "exp_50": {
-    "path": "common/Component/GeneralBuff/gb/gb_exp_50.png",
-    "search": [
-      365,
-      127,
-      70,
-      393
-    ],
-    "threshold": 0.8,
-    "masked": false
-  },
-  "exp_100": {
-    "path": "common/Component/GeneralBuff/gb/gb_exp_100.png",
-    "search": [
-      368,
-      126,
-      58,
-      386
-    ],
-    "threshold": 0.8,
-    "masked": false
-  },
   "rs_material": {
     "path": "common/Component/ReplaceShikigami/rs/rs_rs_material.png",
     "search": [

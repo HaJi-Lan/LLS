@@ -98,6 +98,7 @@ pub(super) struct RaidRun {
     refresh_requested: bool,
     samples: u8,
     zero_seen: bool,
+    progress_sample: Option<(Instant, GrayImage)>,
     pub(super) depleted: bool,
 }
 
@@ -125,6 +126,7 @@ impl RaidRun {
             refresh_requested: false,
             samples: 0,
             zero_seen: false,
+            progress_sample: None,
             depleted: false,
         }
     }
@@ -137,6 +139,7 @@ impl RaidRun {
         self.last_confirm = None;
         self.samples = 0;
         self.zero_seen = false;
+        self.progress_sample = None;
     }
 
     pub(super) fn is_retreating(&self) -> bool {
@@ -162,12 +165,51 @@ impl RaidRun {
         retreat
     }
 
+    pub(super) fn battle_exit(frame: &GrayImage, rules: &Templates) -> Option<Point> {
+        if rules.find(frame, "prepare_highlight").is_some() {
+            return None;
+        }
+        if rules.find(frame, "raid_friends").is_some() || rules.find(frame, "raid_auto").is_some() {
+            if let Some(point) = rules.find(frame, "raid_exit") {
+                return Some(point);
+            }
+        }
+        rules.find(frame, "raid_battle_info_11")?;
+        rules.find(frame, "raid_exit_11")
+    }
+
+    pub(super) fn battle_progress(&mut self, frame: &GrayImage, now: Instant) -> bool {
+        if self
+            .progress_sample
+            .as_ref()
+            .is_some_and(|(at, _)| now.saturating_duration_since(*at) < Duration::from_secs(15))
+        {
+            return false;
+        }
+        let battlefield = image::imageops::crop_imm(frame, 0, 72, 1200, 488);
+        let sample =
+            image::imageops::resize(&*battlefield, 64, 32, image::imageops::FilterType::Triangle);
+        let previous = self.progress_sample.replace((now, sample));
+        let Some((_, previous)) = previous else {
+            return false;
+        };
+        let (_, current) = self.progress_sample.as_ref().unwrap();
+        previous
+            .as_raw()
+            .iter()
+            .zip(current.as_raw())
+            .map(|(&before, &after)| u32::from(before.abs_diff(after)))
+            .sum::<u32>()
+            > 2 * 64 * 32
+    }
+
     pub(super) fn retreat(
         &mut self,
         frame: &GrayImage,
         rules: &Templates,
         now: Instant,
         allow_ready: bool,
+        battle_exit: Option<Point>,
     ) -> Option<Action> {
         if !self.retreating {
             return None;
@@ -190,25 +232,31 @@ impl RaidRun {
                 .or_else(|| find("ui_confirm_samll"))
                 .is_none()
         {
-            if let Some(point) = find("exit").or_else(|| {
-                find("raid_battle_info_11")?;
-                find("raid_exit_11")
-            }) {
+            if let Some(point) = find("exit").or(battle_exit) {
                 self.requested_exit = true;
                 return Some(Action::Click(point));
             }
-            if let Some(point) = find("disable_7days_diff_soul")
-                .or_else(|| find("confirm_close_diff_soul"))
-                .or_else(|| {
-                    (!self.settings.common.battle.lock_team || allow_ready)
-                        .then(|| find("prepare_highlight"))
-                        .flatten()
-                })
-            {
+            if let Some(point) = self.prepare(frame, rules, allow_ready) {
                 return Some(Action::Click(point));
             }
         }
         Some(Action::Wait)
+    }
+
+    pub(super) fn prepare(
+        &self,
+        frame: &GrayImage,
+        rules: &Templates,
+        allow_ready: bool,
+    ) -> Option<Point> {
+        let find = |key| rules.find(frame, key);
+        find("disable_7days_diff_soul")
+            .or_else(|| find("confirm_close_diff_soul"))
+            .or_else(|| {
+                (!self.settings.common.battle.lock_team || allow_ready)
+                    .then(|| find("prepare_highlight"))
+                    .flatten()
+            })
     }
 
     pub(super) fn step(

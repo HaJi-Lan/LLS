@@ -5,11 +5,12 @@ use image::{imageops, GrayImage, RgbImage};
 use super::{
     bondling::BondlingRun,
     common::battle::{settlement, BattleControl},
+    common::buff::ExperienceGoldBonuses,
     common::invite::{BattleTaskSettings, Leader, RoomAction, TeamMode},
-    common::recognition::read_area,
+    common::recognition::{counter_text, lock_toggle, read_area},
     common::templates::Templates,
     exploration::{ExplorationRun, ExploreAction},
-    goryou::{goryou_stage, TicketCheck},
+    goryou::{goryou_stage, parse_ticket, TicketCheck},
     instances::{self, InstanceSettings},
     raid::{RaidAction, RaidRun},
     SougenbiStage,
@@ -60,6 +61,8 @@ enum Battle {
 
 use super::common::Action;
 
+const RAID_ENTRY_SECONDS: u64 = 30;
+
 pub struct SoulRun {
     dungeon: Dungeon,
     templates: Templates,
@@ -81,17 +84,27 @@ pub struct SoulRun {
     stop_failed: bool,
     cleanup_deadline: Option<Instant>,
     exited_room: bool,
+    entered_team_room: bool,
+    team_room_missing_since: Option<Instant>,
     bondling: Option<BondlingRun>,
     tickets: TicketCheck,
     outstanding_ticket: Option<u32>,
     goryou_entry: bool,
     raid: Option<RaidRun>,
     exploration: Option<ExplorationRun>,
+    sougenbi: Option<SougenbiRun>,
     cycle: Option<ScrollCycle>,
     cycle_ends: bool,
     cycle_switch: bool,
     phase_completed: u32,
     exploring_fight: Option<(Point, &'static str)>,
+}
+
+struct SougenbiRun {
+    deadline: Option<Instant>,
+    lock_team: bool,
+    bonuses: ExperienceGoldBonuses,
+    returned_to_exploration: bool,
 }
 
 struct ScrollCycle {
@@ -135,7 +148,6 @@ impl SoulRun {
             "goryou" => Dungeon::Goryou(goryou_stage(settings.goryou.stage)),
             "raid" => Dungeon::Raid,
             "exploration" => Dungeon::Exploration,
-            "scrolls" if settings.scrolls.start_with_raid => Dungeon::Raid,
             "scrolls" => Dungeon::Exploration,
             _ => return Ok(None),
         };
@@ -161,6 +173,15 @@ impl SoulRun {
             bondling.configure(&mut control);
         }
         let controlled = !matches!(dungeon, Dungeon::Sougenbi(_));
+        let sougenbi = (!controlled).then(|| SougenbiRun {
+            deadline: settings
+                .sougenbi
+                .time_limit_seconds
+                .map(|seconds| Instant::now() + Duration::from_secs(seconds.into())),
+            lock_team: settings.sougenbi.lock_team,
+            bonuses: ExperienceGoldBonuses::new(settings.sougenbi.bonuses),
+            returned_to_exploration: false,
+        });
         let leader = controlled
             .then(|| {
                 if matches!(dungeon, Dungeon::Bondling) {
@@ -216,7 +237,16 @@ impl SoulRun {
         if matches!(dungeon, Dungeon::Exploration) || cycle.is_some() {
             templates.extend(include_str!("../../assets/tasks/exploration-rules.json"))?;
         }
-        if matches!(dungeon, Dungeon::Raid | Dungeon::Exploration) || cycle.is_some() {
+        if matches!(dungeon, Dungeon::Exploration | Dungeon::Sougenbi(_)) || cycle.is_some() {
+            templates.extend(include_str!(
+                "../../assets/tasks/common/experience-gold-rules.json"
+            ))?;
+        }
+        if matches!(
+            dungeon,
+            Dungeon::Raid | Dungeon::Exploration | Dungeon::Sougenbi(_)
+        ) || cycle.is_some()
+        {
             templates.extend(include_str!(
                 "../../assets/tasks/common/battle-control-rules.json"
             ))?;
@@ -249,6 +279,8 @@ impl SoulRun {
             stop_failed: false,
             cleanup_deadline: None,
             exited_room: false,
+            entered_team_room: false,
+            team_room_missing_since: None,
             bondling,
             tickets: TicketCheck::default(),
             outstanding_ticket: None,
@@ -261,6 +293,7 @@ impl SoulRun {
                     cycle.as_ref().map(|_| settings.scrolls.ticket_threshold),
                 )
             }),
+            sougenbi,
             cycle,
             cycle_ends: false,
             cycle_switch: false,
@@ -278,6 +311,8 @@ impl SoulRun {
         self.outstanding_ticket = None;
         self.goryou_entry = false;
         self.exploring_fight = None;
+        self.entered_team_room = false;
+        self.team_room_missing_since = None;
         if let Some(raid) = &mut self.raid {
             raid.reset_round();
         }
@@ -310,6 +345,9 @@ impl SoulRun {
         if let Some(orochi) = &mut self.orochi {
             orochi.member_deadline += delay;
         }
+        if let Some(deadline) = self.sougenbi.as_mut().and_then(|run| run.deadline.as_mut()) {
+            *deadline += delay;
+        }
         if let Some(deadline) = &mut self.cleanup_deadline {
             *deadline += delay;
         }
@@ -328,13 +366,47 @@ impl SoulRun {
         self.cycle_ends |= self.cycle.as_ref().is_some_and(|cycle| now >= cycle.until);
         let mode = self.orochi.as_ref().map(|orochi| orochi.config.mode);
         let member = mode == Some(TeamMode::Member);
-        let captain = mode == Some(TeamMode::Leader);
+        let wild = matches!(self.dungeon, Dungeon::Orochi) && mode == Some(TeamMode::Wild);
+        let captain = mode == Some(TeamMode::Leader) || wild;
         let grouped_orochi = matches!(self.dungeon, Dungeon::Orochi) && (member || captain);
         let waiting_for_team = self.battle == Battle::Ready
             && (member || (captain && self.leader.as_ref().is_some_and(Leader::active)));
-        if now >= self.deadline && !waiting_for_team && self.stop_reason.is_none() {
-            if self.raid.as_ref().is_some_and(RaidRun::is_retreating) {
+        let retreating = self.raid.as_ref().is_some_and(RaidRun::is_retreating);
+        let raid_exit = self
+            .raid
+            .as_ref()
+            .and_then(|_| RaidRun::battle_exit(frame, &self.templates));
+        let raid_entering_battle =
+            raid_exit.is_some() && !retreating && !matches!(self.battle, Battle::InProgress { .. });
+        if now >= self.deadline
+            && !waiting_for_team
+            && !raid_entering_battle
+            && self.stop_reason.is_none()
+        {
+            if retreating
+                && !matches!(
+                    self.battle,
+                    Battle::InProgress {
+                        outcome: Some(_),
+                        ..
+                    }
+                )
+            {
                 return Err("个人突破退四超时，未确认撤退结果，任务已停止".into());
+            }
+            if matches!(self.dungeon, Dungeon::Goryou(_)) {
+                return Ok(self.done("御灵之境提前结束，未能确认副本页面或战斗结果"));
+            }
+            if self.raid.is_some() {
+                let stage = match self.battle {
+                    Battle::Ready => "等待突破界面",
+                    Battle::Starting => "等待开战",
+                    Battle::InProgress { outcome: None, .. } => "等待战斗结算",
+                    Battle::InProgress {
+                        outcome: Some(_), ..
+                    } => "等待返回突破列表",
+                };
+                return Err(format!("个人突破 · {stage}超时"));
             }
             let message = "等待副本界面或战斗结算超时，请检查游戏画面和装饰配置";
             if self
@@ -345,12 +417,19 @@ impl SoulRun {
                     .exploration
                     .as_ref()
                     .is_some_and(ExplorationRun::buffs_changed)
+                || self
+                    .sougenbi
+                    .as_ref()
+                    .is_some_and(|run| run.bonuses.needs_cleanup())
             {
                 if self.battle != Battle::Ready {
                     return Err(message.into());
                 }
                 if let Some(exploration) = &mut self.exploration {
                     exploration.reset_buff_cursor();
+                }
+                if let Some(sougenbi) = &mut self.sougenbi {
+                    sougenbi.bonuses.reset();
                 }
                 self.stop_reason = Some(message.into());
                 self.stop_failed = true;
@@ -389,35 +468,67 @@ impl SoulRun {
                 outcome = capture.capture_result().or(outcome);
             }
             self.exploring_fight = None;
-            if member && self.battle == Battle::Ready && self.stop_reason.is_none() {
+            if (member || wild) && self.battle == Battle::Ready && self.stop_reason.is_none() {
                 self.battle = Battle::Starting;
             }
             self.enter_battle(outcome);
-            return Ok(self.click(point, Duration::from_millis(1200)));
+            let delay = if self.raid.is_some() {
+                Duration::from_secs(2)
+            } else {
+                Duration::from_millis(1200)
+            };
+            return Ok(self.click(point, delay));
         }
         if self.battle != Battle::Ready {
             if let Some(raid) = &mut self.raid {
+                let remaining = if retreating {
+                    40
+                } else {
+                    RAID_ENTRY_SECONDS - 5
+                };
                 let allow_ready =
-                    self.deadline.saturating_duration_since(now) <= Duration::from_secs(40);
-                if let Some(action) = raid.retreat(frame, &self.templates, now, allow_ready) {
-                    if matches!(action, Action::Click(_)) {
-                        return Ok(self.delay_action(action, Duration::from_millis(450)));
+                    self.deadline.saturating_duration_since(now) <= Duration::from_secs(remaining);
+                if retreating {
+                    if let Some(action) =
+                        raid.retreat(frame, &self.templates, now, allow_ready, raid_exit)
+                    {
+                        if matches!(action, Action::Click(_)) {
+                            return Ok(self.delay_action(action, Duration::from_millis(450)));
+                        }
+                    }
+                } else if self.battle == Battle::Starting && raid_exit.is_none() {
+                    if let Some(point) = raid.prepare(frame, &self.templates, allow_ready) {
+                        return Ok(self.click(point, Duration::from_millis(900)));
                     }
                 }
             }
         }
         if (self.exploration.is_some() && find("exit").is_some())
+            || raid_exit.is_some()
             || themed("battle_info").is_some()
             || self
                 .orochi
                 .as_ref()
                 .is_some_and(|orochi| orochi.battle_hud(frame))
         {
-            if member && self.battle == Battle::Ready && self.stop_reason.is_none() {
+            if (member || wild) && self.battle == Battle::Ready && self.stop_reason.is_none() {
                 self.battle = Battle::Starting;
             }
             self.exploring_fight = None;
             self.enter_battle(None);
+            if let Some(raid) = &mut self.raid {
+                if !retreating
+                    && matches!(self.battle, Battle::InProgress { outcome: None, .. })
+                    && raid.battle_progress(frame, now)
+                {
+                    self.deadline = now + Duration::from_secs(300);
+                }
+            }
+            if raid_entering_battle {
+                return Ok(Action::Progress(
+                    "个人突破 · 已识别开战，等待战斗结算".into(),
+                ));
+            }
             let action = self.orochi.as_mut().map_or(Ok(Action::Wait), |orochi| {
                 orochi.battle_input(frame, now, &mut read)
             })?;
@@ -442,6 +553,25 @@ impl SoulRun {
         let courtyard = costumes.is_courtyard(frame);
         let in_room =
             (captain || member) && self.leader.as_ref().is_some_and(|room| room.in_room(frame));
+        if captain && matches!(self.dungeon, Dungeon::Orochi | Dungeon::Evo(_)) {
+            self.entered_team_room |= in_room;
+            let room = self.leader.as_ref().unwrap();
+            let room_missing = self.entered_team_room
+                && !in_room
+                && self.stop_reason.is_none()
+                && (find("explore").is_some()
+                    || room.templates().find(frame, "matching").is_some());
+            if room_missing {
+                let since = self.team_room_missing_since.get_or_insert(now);
+                if now.saturating_duration_since(*since) >= Duration::from_millis(500) {
+                    self.stop_reason = Some("组队房间已失效".into());
+                    self.stop_failed = true;
+                    return self.finish_task(frame, courtyard, now, true);
+                }
+            } else {
+                self.team_room_missing_since = None;
+            }
+        }
         let time_up = self
             .orochi
             .as_ref()
@@ -504,12 +634,23 @@ impl SoulRun {
             return Ok(Action::Wait);
         }
 
-        if self.battle == Battle::Ready && self.orochi.is_some() && self.stop_reason.is_none() {
+        if self.battle == Battle::Ready
+            && (self.orochi.is_some() || self.sougenbi.is_some())
+            && self.stop_reason.is_none()
+        {
             self.stop_reason = if self.cycle_ends {
                 Some("绘卷总运行时间已达到".into())
+            } else if matches!(self.dungeon, Dungeon::Evo(_)) && captain && !in_room {
+                None
             } else if self.phase_completed >= self.limit {
                 Some("已达到设置的次数".into())
-            } else if time_up {
+            } else if time_up
+                || self
+                    .sougenbi
+                    .as_ref()
+                    .and_then(|run| run.deadline)
+                    .is_some_and(|deadline| now >= deadline)
+            {
                 Some("已达到设置的运行时间".into())
             } else {
                 None
@@ -517,6 +658,19 @@ impl SoulRun {
             if self.stop_reason.is_some() {
                 if let Some(exploration) = &mut self.exploration {
                     exploration.reset_buff_cursor();
+                }
+                if let Some(sougenbi) = &mut self.sougenbi {
+                    sougenbi.bonuses.reset();
+                }
+            }
+        }
+        if self.battle == Battle::Ready && self.stop_reason.is_none() {
+            if let Some(sougenbi) = &mut self.sougenbi {
+                if let Some(action) = sougenbi
+                    .bonuses
+                    .step(frame, &self.templates, true, courtyard)
+                {
+                    return Ok(self.delay_action(action, Duration::from_millis(900)));
                 }
             }
         }
@@ -605,6 +759,25 @@ impl SoulRun {
                 }
             }
         }
+        if self.battle == Battle::Ready {
+            if let Some(exploration) = &mut self.exploration {
+                let known = courtyard
+                    || exploration_map
+                    || exploration_world
+                    || find("e_exploration_click").is_some();
+                if exploration.recovery_due(known, now)
+                    && ["soul_page", "check_awake", "check_goryou", "realm_raid"]
+                        .into_iter()
+                        .any(|key| find(key).is_some())
+                {
+                    if let Some(point) = find("back_red").or_else(|| find("back")) {
+                        exploration.clear_chapter();
+                        self.deadline = now + Duration::from_secs(15);
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
+                }
+            }
+        }
         if self.battle == Battle::Ready && !in_room {
             if let Some(bondling) = &mut self.bondling {
                 if let Some(action) =
@@ -622,9 +795,32 @@ impl SoulRun {
             let orochi = self.orochi.as_mut().unwrap();
             let room = self.leader.as_ref().unwrap();
             orochi.observe_member_room(in_room, now);
-            if self.battle == Battle::Ready && now >= orochi.member_deadline {
+            if let Some(exploration) = &mut self.exploration {
+                if exploration_world {
+                    if let Some(point) = orochi.accept_invite(frame, room.templates(), now) {
+                        exploration.accepted_invite();
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
+                    if exploration.reinvite_expired(now) {
+                        self.stop_reason = Some("等待探索队友重新邀请超时".into());
+                        exploration.reset_buff_cursor();
+                        return self.finish_task(frame, courtyard, now, true);
+                    }
+                } else if courtyard {
+                    let point = self.exploration_entry(frame);
+                    return Ok(point.map_or(Action::Wait, |point| {
+                        self.click(point, Duration::from_secs(1))
+                    }));
+                }
+                return Ok(Action::Wait);
+            }
+            let wait_starts_in_room = matches!(self.dungeon, Dungeon::Orochi | Dungeon::Evo(_));
+            if self.battle == Battle::Ready
+                && (!wait_starts_in_room || in_room)
+                && now >= orochi.member_deadline
+            {
                 self.stop_reason = Some("等待队长邀请或开战超时".into());
-                self.stop_failed = true;
+                self.stop_failed = matches!(self.dungeon, Dungeon::Exploration);
                 return self.finish_task(frame, courtyard, now, true);
             }
             if !in_room {
@@ -639,6 +835,24 @@ impl SoulRun {
         }
         if captain {
             let leader = self.leader.as_mut().unwrap();
+            if wild && in_room {
+                if self.battle == Battle::Ready {
+                    self.battle = Battle::Starting;
+                    self.deadline = now
+                        + Duration::from_secs(
+                            self.orochi
+                                .as_ref()
+                                .unwrap()
+                                .config
+                                .invite
+                                .wait_seconds
+                                .into(),
+                        );
+                }
+                return Ok(find("orochi_wild_fire").map_or(Action::Wait, |point| {
+                    self.click(point, Duration::from_secs(1))
+                }));
+            }
             if (self.battle == Battle::Ready && (in_room || leader.active()))
                 || (self.battle == Battle::Starting && in_room)
             {
@@ -666,7 +880,12 @@ impl SoulRun {
                 });
             }
             if self.battle == Battle::Ready {
-                if let Some(point) = leader.create_room(frame) {
+                let room = if wild {
+                    leader.create_room_with_privacy(frame, false)
+                } else {
+                    leader.create_room(frame)
+                };
+                if let Some(point) = room {
                     return Ok(self.click(point, Duration::from_millis(1200)));
                 }
             }
@@ -686,7 +905,7 @@ impl SoulRun {
                         let action = orochi.select_layer(frame, selected, &mut read)?;
                         return Ok(self.delay_action(action, Duration::from_millis(900)));
                     }
-                    let desired = orochi.config.battle.lock_team;
+                    let desired = orochi.config.battle.lock_team || (captain && !wild);
                     let toggle = super::common::recognition::lock_toggle(
                         &self.templates,
                         frame,
@@ -766,19 +985,22 @@ impl SoulRun {
                         return Ok(self.click(point, Duration::from_secs(1)));
                     }
                     if self.outstanding_ticket.is_none() {
-                        let sample = super::common::recognition::number(
-                            frame,
-                            [938, 4, 88, 41],
-                            false,
-                            &mut read,
-                        )?;
-                        match self.tickets.observe(sample)? {
-                            Some(0) => {
+                        let sample = counter_text(frame, [938, 4, 88, 41], &mut read)?
+                            .as_deref()
+                            .and_then(parse_ticket);
+                        match self.tickets.observe(sample) {
+                            Ok(Some(0)) => {
                                 self.stop_reason = Some("御灵门票已用完".into());
                                 return self.finish_task(frame, courtyard, now, false);
                             }
-                            Some(value) => self.outstanding_ticket = Some(value),
-                            None => return Ok(Action::Wait),
+                            Ok(Some(value)) => self.outstanding_ticket = Some(value),
+                            Ok(None) => {
+                                self.next_input = now + Duration::from_millis(300);
+                                return Ok(Action::Wait);
+                            }
+                            Err(reason) => {
+                                return Ok(self.done(&format!("御灵之境提前结束，{reason}")))
+                            }
                         }
                     }
                     find("gr_fire")
@@ -826,6 +1048,16 @@ impl SoulRun {
                     }
                 }
                 Dungeon::Sougenbi(stage) => {
+                    let lock_team = self.sougenbi.as_ref().unwrap().lock_team;
+                    if let Some(point) = lock_toggle(
+                        &self.templates,
+                        frame,
+                        lock_team,
+                        "sougenbi_team_lock",
+                        "sougenbi_team_unlock",
+                    ) {
+                        return Ok(self.click(point, Duration::from_secs(1)));
+                    }
                     let (marker, tab, roi) = stage_rules(stage);
                     if find(marker).is_none() {
                         return Ok(self.click(tab, Duration::from_millis(650)));
@@ -835,7 +1067,11 @@ impl SoulRun {
                     let crop = image::DynamicImage::ImageLuma8(crop).into_rgb8();
                     let text = read(&crop, ReadMode::SingleLine)?;
                     match ticket_count(text.first().map(|line| line.text.as_str())) {
-                        Some(0) => return Ok(self.done("所选关卡门票已用完")),
+                        Some(0) => {
+                            self.stop_reason = Some("所选关卡门票已用完".into());
+                            self.sougenbi.as_mut().unwrap().bonuses.reset();
+                            return self.finish_task(frame, courtyard, now, false);
+                        }
                         Some(_) => self.ticket_failures = 0,
                         None => {
                             self.ticket_failures += 1;
@@ -852,7 +1088,9 @@ impl SoulRun {
             if let Some(point) = point {
                 if self.battle != Battle::Starting {
                     self.battle = Battle::Starting;
-                    if self.orochi.is_some() {
+                    if self.raid.is_some() {
+                        self.deadline = now + Duration::from_secs(RAID_ENTRY_SECONDS);
+                    } else if self.orochi.is_some() {
                         self.deadline = now + Duration::from_secs(30);
                     }
                 }
@@ -914,24 +1152,28 @@ impl SoulRun {
                 _ => "soul_entry",
             })
         } else if courtyard {
-            if self.courtyard_skin == "17" {
-                [
-                    "main_explore_17_a",
-                    "main_explore_17_b",
-                    "main_explore_17_c",
-                ]
-                .into_iter()
-                .find_map(find)
-            } else {
-                self.templates
-                    .themed(frame, "main_explore", &self.courtyard_skin)
-            }
+            self.exploration_entry(frame)
         } else {
             None
         };
         Ok(point.map_or(Action::Wait, |point| {
             self.click(point, Duration::from_millis(900))
         }))
+    }
+
+    fn exploration_entry(&self, frame: &GrayImage) -> Option<Point> {
+        if self.courtyard_skin == "17" {
+            [
+                "main_explore_17_a",
+                "main_explore_17_b",
+                "main_explore_17_c",
+            ]
+            .into_iter()
+            .find_map(|key| self.templates.find(frame, key))
+        } else {
+            self.templates
+                .themed(frame, "main_explore", &self.courtyard_skin)
+        }
     }
 
     fn read_reward_button(
@@ -962,11 +1204,28 @@ impl SoulRun {
 
     fn enter_battle(&mut self, result: Option<bool>) {
         self.unconfirmed_return_seen = false;
+        let raid = self.raid.is_some();
+        if raid
+            && result.is_some()
+            && !matches!(
+                self.battle,
+                Battle::InProgress {
+                    outcome: Some(_),
+                    ..
+                }
+            )
+        {
+            self.deadline = Instant::now() + Duration::from_secs(20);
+        }
         let (counted, outcome) = match self.battle {
             Battle::InProgress { counted, outcome } => (counted, result.or(outcome)),
             previous => {
-                if !self.raid.as_ref().is_some_and(RaidRun::is_retreating) {
+                if !raid {
                     self.deadline = Instant::now() + Duration::from_secs(600);
+                } else if result.is_none()
+                    && !self.raid.as_ref().is_some_and(RaidRun::is_retreating)
+                {
+                    self.deadline = Instant::now() + Duration::from_secs(300);
                 }
                 (previous == Battle::Starting, result)
             }
@@ -1061,6 +1320,23 @@ impl SoulRun {
             }
         }
         let found = |key| self.templates.find(frame, key);
+        if let Some(sougenbi) = &mut self.sougenbi {
+            if !sougenbi.returned_to_exploration && !self.stop_failed {
+                sougenbi.returned_to_exploration = found("explore").is_some();
+                if !sougenbi.returned_to_exploration {
+                    let point = found("back_red").or_else(|| found("back"));
+                    return Ok(point.map_or(Action::Wait, |point| {
+                        self.click(point, Duration::from_secs(1))
+                    }));
+                }
+            }
+            if let Some(action) = sougenbi
+                .bonuses
+                .step(frame, &self.templates, false, courtyard)
+            {
+                return Ok(self.delay_action(action, Duration::from_millis(900)));
+            }
+        }
         if let Some(exploration) = &mut self.exploration {
             let in_chapter = ExplorationRun::in_chapter(frame, &self.templates);
             if in_chapter || found("e_exit_confirm").is_some() {
@@ -1075,12 +1351,16 @@ impl SoulRun {
                 return Ok(self.delay_action(action, Duration::from_millis(900)));
             }
         }
-        if !self.stop_failed {
+        if !self.stop_failed
+            || (grouped && matches!(self.dungeon, Dungeon::Orochi | Dungeon::Evo(_)))
+        {
             let navigate = match self.dungeon {
                 Dungeon::Goryou(_) => found("explore").is_none(),
-                Dungeon::Bondling | Dungeon::Evo(_) | Dungeon::Raid | Dungeon::Exploration => {
-                    !courtyard
-                }
+                Dungeon::Orochi
+                | Dungeon::Bondling
+                | Dungeon::Evo(_)
+                | Dungeon::Raid
+                | Dungeon::Exploration => !courtyard,
                 _ => false,
             };
             if navigate {
@@ -1109,7 +1389,7 @@ impl SoulRun {
                 }
             }
         }
-        if self.cycle.is_some() && !self.stop_failed && !self.cycle_ends {
+        if self.cycle.is_some() && self.cycle_switch && !self.stop_failed && !self.cycle_ends {
             return self.next_scroll_leg(now);
         }
         let reason = self.stop_reason.as_deref().unwrap_or("任务结束");
@@ -1124,14 +1404,12 @@ impl SoulRun {
         use std::{collections::hash_map::RandomState, hash::BuildHasher};
 
         let cycle = self.cycle.as_ref().unwrap();
-        let next_raid = matches!(self.dungeon, Dungeon::Raid) != self.cycle_switch;
+        let next_raid = !matches!(self.dungeon, Dungeon::Raid);
         let task = if next_raid { "个人突破" } else { "探索" };
-        let delay = if self.cycle_switch && cycle.settings.scrolls.random_wait {
+        let delay = if cycle.settings.scrolls.random_wait {
             5 + RandomState::new().hash_one(self.completed) % 21
-        } else if !self.cycle_switch && next_raid {
-            30
         } else {
-            1
+            0
         };
         let settings = &cycle.settings;
         let mut control = if next_raid {
@@ -1164,6 +1442,8 @@ impl SoulRun {
             Dungeon::Exploration
         };
         self.phase_completed = 0;
+        self.entered_team_room = false;
+        self.team_room_missing_since = None;
         self.cycle_switch = false;
         self.stop_reason = None;
         self.cleanup_deadline = None;
@@ -1327,8 +1607,97 @@ mod tests {
             Action::Click(Point { x: 347, y: 207 })
         ));
         assert!(matches!(step(&selected), Action::Click(_)));
-        assert!(matches!(step(&battle), Action::Wait));
+        assert!(
+            matches!(step(&battle), Action::Progress(message) if message.contains("已识别开战"))
+        );
         assert_eq!(run.completed, 0);
+    }
+
+    #[test]
+    fn raid_recognizes_combat_without_the_top_battle_info_icon() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let mut run = SoulRun::new(
+            "raid",
+            SougenbiStage::default(),
+            1,
+            &config,
+            &BattleTaskSettings::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let read = |_: &RgbImage, _: ReadMode| Ok(Vec::new());
+        run.battle = Battle::Starting;
+        let exit_only = draw(&run, &[("exit", 10, 8)]);
+        assert!(matches!(
+            run.step(&exit_only, &costumes, read),
+            Ok(Action::Wait)
+        ));
+        assert!(run.battle == Battle::Starting);
+        run.deadline = Instant::now();
+        let battle = draw(&run, &[("raid_exit", 14, 12), ("raid_friends", 89, 14)]);
+        assert!(matches!(
+            run.step(&battle, &costumes, read),
+            Ok(Action::Progress(message)) if message.contains("已识别开战")
+        ));
+        assert!(matches!(
+            run.battle,
+            Battle::InProgress {
+                counted: true,
+                outcome: None
+            }
+        ));
+        assert!(run.deadline > Instant::now() + Duration::from_secs(290));
+        assert!(matches!(
+            run.step(&battle, &costumes, read),
+            Ok(Action::Wait)
+        ));
+    }
+
+    #[test]
+    fn replay_local_raid_error_frames() {
+        let Ok(directory) = std::env::var("LLS_RAID_REPLAY") else {
+            return;
+        };
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let mut run = SoulRun::new(
+            "raid",
+            SougenbiStage::default(),
+            1,
+            &config,
+            &BattleTaskSettings::default(),
+        )
+        .unwrap()
+        .unwrap();
+        for file in [
+            "before-01.png",
+            "before-02.png",
+            "at-error.png",
+            "after.png",
+        ] {
+            let pixels = image::open(std::path::Path::new(&directory).join(file))
+                .unwrap()
+                .into_rgba8();
+            let frame = crate::vision::normalize(&crate::connections::PreviewImage {
+                width: pixels.width() as usize,
+                height: pixels.height() as usize,
+                rgba: pixels.into_raw(),
+            })
+            .unwrap();
+            let exit = RaidRun::battle_exit(&frame, &run.templates);
+            assert!(exit.is_some(), "missed combat on {file}");
+            assert!(exit.unwrap().x < 60, "wrong exit on {file}");
+            run.battle = Battle::Starting;
+            run.deadline = Instant::now();
+            assert!(
+                matches!(
+                    run.step(&frame, &costumes, |_, _| Ok(Vec::new())),
+                    Ok(Action::Progress(message)) if message.contains("已识别开战")
+                ),
+                "failed to enter combat on {file}"
+            );
+        }
     }
 
     #[test]
@@ -1366,7 +1735,11 @@ mod tests {
         ));
         assert!(matches!(
             run.step(&ready, &costumes, |_, _| unreachable!()),
-            Ok(Action::Done(_))
+            Ok(Action::Wait | Action::Click(_))
+        ));
+        assert!(matches!(
+            run.finish_task(&GrayImage::new(1280, 720), true, Instant::now(), false),
+            Ok(Action::Done(message)) if message.contains("共结算 1 场，胜利 1 场")
         ));
         assert_eq!((run.completed, run.wins), (1, 1));
     }
@@ -1401,7 +1774,12 @@ mod tests {
                 text: "0".into(),
                 center: Point { x: 0, y: 0 }
             }])),
-            Ok(Action::Done(_))
+            Ok(Action::Wait)
+        ));
+        let exploration = draw(&run, &[("explore", 1140, 136)]);
+        assert!(matches!(
+            run.step(&exploration, &costumes, |_, _| Ok(Vec::new())),
+            Ok(Action::Done(message)) if message.contains("门票已用完")
         ));
     }
 
@@ -1460,9 +1838,7 @@ mod tests {
         assert!(matches!(step(&reward), Action::Click(_)));
         assert!(matches!(step(&room), Action::Progress(_)));
         assert!(matches!(step(&room), Action::Click(Point { x: 48, y: 40 })));
-        assert!(
-            matches!(step(&dungeon), Action::Done(message) if message.contains("共结算 1 场，胜利 1 场"))
-        );
+        assert!(matches!(step(&dungeon), Action::Wait | Action::Click(_)));
     }
 
     #[test]
@@ -1481,8 +1857,11 @@ mod tests {
             &[("orochi_check_10", 929, 123), ("orochi_fire", 1133, 584)],
         );
         std::thread::sleep(Duration::from_secs(1));
-        assert!(matches!(run.step(&ready, &costumes, |_, _| unreachable!()),
-            Ok(Action::Done(message)) if message.contains("已达到设置的运行时间")));
+        assert!(matches!(
+            run.step(&ready, &costumes, |_, _| unreachable!()),
+            Ok(Action::Wait | Action::Click(_))
+        ));
+        assert_eq!(run.stop_reason.as_deref(), Some("已达到设置的运行时间"));
     }
 
     #[test]

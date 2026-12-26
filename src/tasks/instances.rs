@@ -17,6 +17,7 @@ pub const KIRIN_RULES: [&str; 4] = ["fire_kirin", "wind_kirin", "water_kirin", "
 pub struct InstanceSettings {
     pub abyss: AbyssSettings,
     pub climb: ClimbSettings,
+    pub sougenbi: SougenbiSettings,
     pub bondling: BondlingSettings,
     pub evo: InstanceOptions,
     pub goryou: InstanceOptions,
@@ -32,6 +33,7 @@ impl Default for InstanceSettings {
         Self {
             abyss: Default::default(),
             climb: Default::default(),
+            sougenbi: Default::default(),
             bondling: BondlingSettings::default(),
             evo,
             goryou: InstanceOptions::new(0),
@@ -40,6 +42,14 @@ impl Default for InstanceSettings {
             scrolls: Default::default(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SougenbiSettings {
+    pub time_limit_seconds: Option<u32>,
+    pub lock_team: bool,
+    pub bonuses: [bool; 4],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,11 +87,22 @@ impl InstanceSettings {
 
     pub fn validate(&self, task: &str) -> Result<(), &'static str> {
         if let Some(common) = self.common(task) {
+            if common.mode == TeamMode::Wild {
+                return Err("公开野队仅适用于八岐大蛇");
+            }
             common.validate()?;
         }
         match task {
             "abyss" => self.abyss.validate(),
             "climb" => self.climb.validate(),
+            "sougenbi"
+                if self
+                    .sougenbi
+                    .time_limit_seconds
+                    .is_some_and(|seconds| !(1..=86_400).contains(&seconds)) =>
+            {
+                Err("业原火总时长需要介于 1 和 86400 秒之间")
+            }
             "raid" => self.raid.validate(),
             "exploration" => self.exploration.validate(),
             "scrolls" => {

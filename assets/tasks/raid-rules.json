@@ -296,6 +296,24 @@
     "threshold": 0.8,
     "masked": false
   },
+  "raid_friends": {
+    "path": "common/Component/GeneralBattle/gb/gb_friends.png",
+    "search": [74, 0, 62, 66],
+    "threshold": 0.9,
+    "masked": false
+  },
+  "raid_exit": {
+    "path": "common/Component/GeneralBattle/gb/gb_exit.png",
+    "search": [0, 0, 75, 70],
+    "threshold": 0.9,
+    "masked": false
+  },
+  "raid_auto": {
+    "path": "RyouToppa/dev/battle_auto.png",
+    "search": [25, 635, 80, 58],
+    "threshold": 0.85,
+    "masked": false
+  },
   "raid_battle_info_11": {
     "path": "common/Component/CostumeBattle/battle11/battle11_battle_info_11.png",
     "search": [280, 0, 80, 70],

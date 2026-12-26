@@ -1,4 +1,10 @@
 {
+  "orochi_wild_fire": {
+    "path": "Orochi/o/o_orochi_wild_fire.png",
+    "search": [1140, 560, 140, 160],
+    "threshold": 0.8,
+    "masked": false
+  },
   "orochi": {
     "path": "Orochi/o/o_orochi.png",
     "search": [

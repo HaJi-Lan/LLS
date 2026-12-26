@@ -26,6 +26,7 @@ pub enum TeamMode {
     Solo,
     Leader,
     Member,
+    Wild,
 }
 
 impl TeamMode {
@@ -34,6 +35,7 @@ impl TeamMode {
             Self::Solo => "单独刷",
             Self::Leader => "队长",
             Self::Member => "队员",
+            Self::Wild => "公开野队",
         }
     }
 }
@@ -258,6 +260,14 @@ impl Leader {
     }
 
     pub(in crate::tasks) fn create_room(&self, frame: &GrayImage) -> Option<Point> {
+        self.create_room_with_privacy(frame, true)
+    }
+
+    pub(in crate::tasks) fn create_room_with_privacy(
+        &self,
+        frame: &GrayImage,
+        private_room: bool,
+    ) -> Option<Point> {
         let find = |key| self.templates.find(frame, key);
         let score = |key| {
             self.templates
@@ -275,10 +285,15 @@ impl Leader {
             if let Some(confirm) = find(create) {
                 let checked = score(private);
                 let unchecked = score(public);
-                return if checked > unchecked {
+                let (desired, other, toggle) = if private_room {
+                    (checked, unchecked, public)
+                } else {
+                    (unchecked, checked, private)
+                };
+                return if desired > other {
                     Some(confirm)
-                } else if unchecked > checked {
-                    find(public)
+                } else if other > desired {
+                    find(toggle)
                 } else {
                     None
                 };

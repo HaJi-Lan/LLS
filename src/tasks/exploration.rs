@@ -4,7 +4,7 @@ use image::GrayImage;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    common::buff::{locate_switch, BuffSwitch},
+    common::buff::ExperienceGoldBonuses,
     common::invite::{BattleTaskSettings, ReadText, TeamMode},
     common::recognition::read_area,
     common::recognition::{counter_text, number},
@@ -97,7 +97,6 @@ pub struct ScrollSettings {
     pub minutes: u32,
     pub ticket_threshold: u8,
     pub random_wait: bool,
-    pub start_with_raid: bool,
 }
 
 impl Default for ScrollSettings {
@@ -107,7 +106,6 @@ impl Default for ScrollSettings {
             minutes: 270,
             ticket_threshold: 25,
             random_wait: false,
-            start_with_raid: false,
         }
     }
 }
@@ -154,14 +152,16 @@ pub(super) struct ExplorationRun {
     fill_attempts: u8,
     pending: Option<(Point, &'static str)>,
     map_entered: Option<Instant>,
-    buff_index: usize,
-    buff_closing: bool,
-    buffs_changed: [bool; 4],
+    mate_missing_since: Option<Instant>,
+    reinvite_deadline: Option<Instant>,
+    unknown_since: Option<Instant>,
+    bonuses: ExperienceGoldBonuses,
 }
 
 impl ExplorationRun {
     pub(super) fn new(settings: ExplorationSettings, scroll_threshold: Option<u8>) -> Self {
         Self {
+            bonuses: ExperienceGoldBonuses::new(settings.bonuses),
             settings,
             scroll_threshold,
             swipes: 0,
@@ -173,9 +173,9 @@ impl ExplorationRun {
             fill_attempts: 0,
             pending: None,
             map_entered: None,
-            buff_index: 0,
-            buff_closing: false,
-            buffs_changed: [false; 4],
+            mate_missing_since: None,
+            reinvite_deadline: None,
+            unknown_since: None,
         }
     }
 
@@ -207,21 +207,47 @@ impl ExplorationRun {
         self.fill_attempts = 0;
         self.pending = None;
         self.map_entered = None;
+        self.mate_missing_since = None;
     }
 
     pub(super) fn pause_for(&mut self, duration: Duration) {
         if let Some(entered) = &mut self.map_entered {
             *entered += duration;
         }
+        if let Some(since) = &mut self.mate_missing_since {
+            *since += duration;
+        }
+        if let Some(deadline) = &mut self.reinvite_deadline {
+            *deadline += duration;
+        }
+        if let Some(since) = &mut self.unknown_since {
+            *since += duration;
+        }
+    }
+
+    pub(super) fn recovery_due(&mut self, known: bool, now: Instant) -> bool {
+        if known || self.settings.common.mode != TeamMode::Solo {
+            self.unknown_since = None;
+            return false;
+        }
+        now.duration_since(*self.unknown_since.get_or_insert(now)) >= Duration::from_secs(5)
     }
 
     pub(super) fn reset_buff_cursor(&mut self) {
-        self.buff_index = 0;
-        self.buff_closing = false;
+        self.bonuses.reset();
+    }
+
+    pub(super) fn accepted_invite(&mut self) {
+        self.reinvite_deadline = None;
+    }
+
+    pub(super) fn reinvite_expired(&self, now: Instant) -> bool {
+        self.reinvite_deadline
+            .is_some_and(|deadline| now >= deadline)
     }
 
     pub(super) fn buffs_changed(&self) -> bool {
-        self.buffs_changed.into_iter().any(|value| value)
+        self.bonuses.needs_cleanup()
     }
 
     pub(super) fn buff(
@@ -231,58 +257,8 @@ impl ExplorationRun {
         enable: bool,
         courtyard: bool,
     ) -> Option<Action> {
-        let find = |key| rules.find(frame, key);
-        if self.buff_closing {
-            if find("cloud").is_none() {
-                self.buff_closing = false;
-                return None;
-            }
-            return Some(
-                find("buff_1")
-                    .or_else(|| find("buff_exploration"))
-                    .map_or(Action::Wait, Action::Click),
-            );
-        }
-        let enabled = if enable {
-            self.settings.bonuses
-        } else {
-            self.buffs_changed
-        };
-        let Some(index) = (self.buff_index..4).find(|&index| enabled[index]) else {
-            if find("cloud").is_some() && self.buff_index > 0 {
-                self.buff_closing = true;
-                return self.buff(frame, rules, enable, courtyard);
-            }
-            return None;
-        };
-        let Some(_) = find("cloud") else {
-            return Some(if courtyard || Self::world(frame, rules) {
-                find("buff_1")
-                    .or_else(|| find("buff_exploration"))
-                    .map_or(Action::Wait, Action::Click)
-            } else {
-                find("back").map_or(Action::Wait, Action::Click)
-            });
-        };
-        let key = ["gold_50", "gold_100", "exp_50", "exp_100"][index];
-        let Some(row) = find(key) else {
-            return Some(Action::Drag(
-                Point { x: 580, y: 470 },
-                Point { x: 580, y: 150 },
-            ));
-        };
-        Some(match locate_switch(rules, frame, row, enable) {
-            BuffSwitch::Set => {
-                self.buff_index = index + 1;
-                self.buffs_changed[index] = enable;
-                Action::Wait
-            }
-            BuffSwitch::Toggle(point) => {
-                self.buffs_changed[index] |= enable;
-                Action::Click(point)
-            }
-            BuffSwitch::Hidden => Action::Wait,
-        })
+        self.bonuses
+            .step(frame, rules, enable, courtyard || Self::world(frame, rules))
     }
 
     pub(super) fn step(
@@ -302,6 +278,9 @@ impl ExplorationRun {
             };
         }
         let inside = Self::in_chapter(frame, rules);
+        if inside || Self::world(frame, rules) || find("e_exploration_click").is_some() {
+            self.unknown_since = None;
+        }
         if !inside && Self::world(frame, rules) && find("e_exploration_click").is_none() {
             self.clear_chapter();
             if self.settings.common.mode == TeamMode::Member {
@@ -375,7 +354,7 @@ impl ExplorationRun {
                         }
                         click(enter)
                     }
-                    TeamMode::Leader => {
+                    TeamMode::Leader | TeamMode::Wild => {
                         input(find("exp_create_team").map_or(Action::Wait, Action::Click))
                     }
                     TeamMode::Member => input(find("back").map_or(Action::Wait, Action::Click)),
@@ -401,6 +380,22 @@ impl ExplorationRun {
         }
         if let Some(point) = find("e_auto_rotate_off") {
             return click(point);
+        }
+        if self.settings.common.mode != TeamMode::Solo {
+            if find("team_emoji").is_some() || find("team_emoji_fight").is_some() {
+                self.mate_missing_since = None;
+            } else if self
+                .mate_missing_since
+                .get_or_insert_with(Instant::now)
+                .elapsed()
+                >= Duration::from_secs(3)
+            {
+                self.leaving_chapter = true;
+                if self.settings.common.mode == TeamMode::Member {
+                    self.reinvite_deadline = Some(Instant::now() + Duration::from_secs(50));
+                }
+                return input(find("back").map_or(Action::Wait, Action::Click));
+            }
         }
         if self.settings.common.mode == TeamMode::Member {
             return Ok(None);

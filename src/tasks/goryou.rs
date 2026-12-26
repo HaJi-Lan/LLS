@@ -3,6 +3,15 @@ use std::{collections::hash_map::RandomState, hash::BuildHasher};
 use crate::connections::Point;
 
 pub const GORYOU: [&str; 5] = ["随机", "暗神龙", "暗白藏主", "暗黑豹", "暗孔雀"];
+
+pub(super) fn parse_ticket(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if (text.len() > 1 && text.starts_with('0')) || !text.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    text.parse().ok()
+}
 pub(super) fn goryou_stage(stage: u8) -> Point {
     let index = if stage == 0 {
         (RandomState::new().hash_one("goryou") % 4) as usize
@@ -59,6 +68,9 @@ mod tests {
 
     #[test]
     fn tickets_require_consecutive_samples_and_the_expected_decrement() {
+        assert_eq!(parse_ticket(" 0 "), Some(0));
+        assert_eq!(parse_ticket("03"), None);
+        assert_eq!(parse_ticket("+3"), None);
         let mut check = TicketCheck::default();
         assert_eq!(check.observe(Some(2)).unwrap(), None);
         assert_eq!(check.observe(Some(2)).unwrap(), Some(2));

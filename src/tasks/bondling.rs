@@ -100,7 +100,11 @@ impl BondlingRun {
     }
 
     pub(super) fn phase_limit(&self) -> u32 {
-        if !self.settings.common.dungeon.limit_count {
+        let handoff_member = matches!(
+            (self.settings.handoff, self.swapped),
+            (1, true) | (2, false)
+        );
+        if !self.settings.common.dungeon.limit_count || handoff_member {
             u32::MAX
         } else if self.settings.handoff == 0 {
             self.limit
@@ -110,8 +114,12 @@ impl BondlingRun {
     }
 
     pub(super) fn handoff(&mut self, reason: Option<&str>) -> bool {
-        if self.swapped || self.settings.handoff == 0 || reason != Some("已达到设置的次数")
-        {
+        let should_swap = match self.settings.handoff {
+            1 => reason == Some("已达到设置的次数"),
+            2 => reason == Some("等待队长邀请或开战超时"),
+            _ => false,
+        };
+        if self.swapped || !should_swap {
             return false;
         }
         self.swapped = true;
@@ -364,5 +372,29 @@ impl BondlingRun {
         }
         self.invalid_counts = 0;
         Ok(find("ball_fire").map_or(Action::Wait, Action::Click))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_handoff_waits_for_the_first_leader_before_starting_its_own_turn() {
+        let settings = BondlingSettings {
+            handoff: 2,
+            ..BondlingSettings::default()
+        };
+        let mut control = settings.common.clone();
+        let mut run = BondlingRun::new(settings, 11);
+        run.configure(&mut control);
+        assert_eq!(control.mode, TeamMode::Member);
+        assert_eq!(run.phase_limit(), u32::MAX);
+
+        assert!(run.handoff(Some("等待队长邀请或开战超时")));
+        run.configure(&mut control);
+        assert_eq!(control.mode, TeamMode::Leader);
+        assert_eq!(run.phase_limit(), 5);
+        assert!(!run.handoff(Some("已达到设置的次数")));
     }
 }

@@ -170,6 +170,7 @@ pub struct AbyssRun {
     prepare_clicked_at: Option<Instant>,
     retreat_at: Instant,
     reported_assembly: bool,
+    entry_failure: Option<String>,
 }
 
 impl AbyssRun {
@@ -214,6 +215,7 @@ impl AbyssRun {
             prepare_clicked_at: None,
             retreat_at: now,
             reported_assembly: false,
+            entry_failure: None,
         })
     }
 
@@ -313,7 +315,10 @@ impl AbyssRun {
                 .any(|key| find(key).is_some())
                 {
                     if self.attempts == 3 {
-                        return Err(format!("未能进入{}暗域", AREAS[self.area]));
+                        let reason = format!("未能进入{}暗域", AREAS[self.area]);
+                        self.entry_failure = Some(reason.clone());
+                        self.enter(Phase::ReturnHome, now, 60);
+                        return Ok(Action::Progress(reason));
                     }
                     self.attempts += 1;
                     return Ok(Action::Click(AREA_CARDS[self.area]));
@@ -431,6 +436,9 @@ impl AbyssRun {
             }
             Phase::ReturnHome => {
                 if costumes.is_courtyard(frame) {
+                    if let Some(reason) = &self.entry_failure {
+                        return Err(reason.clone());
+                    }
                     return Ok(Action::Done(self.summary()));
                 }
                 Ok(click(find("abyss_map_exit").or(back)))

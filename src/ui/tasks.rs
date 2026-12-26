@@ -117,6 +117,24 @@ pub fn settings(
                                 }
                             });
                     });
+                    let settings = &mut instances.sougenbi;
+                    let mut limit_time = settings.time_limit_seconds.is_some();
+                    if ui.checkbox(&mut limit_time, "限制总运行时长").changed() {
+                        settings.time_limit_seconds = limit_time.then_some(1800);
+                    }
+                    if let Some(seconds) = &mut settings.time_limit_seconds {
+                        theme::field(ui, "总运行时长", |ui| {
+                            ui.add(
+                                egui::DragValue::new(seconds)
+                                    .range(1..=86_400)
+                                    .suffix(" 秒"),
+                            );
+                        });
+                    }
+                    theme::check(ui, &mut settings.lock_team, "锁定阵容");
+                    for (selected, label) in settings.bonuses.iter_mut().zip(BONUSES) {
+                        theme::check(ui, selected, label);
+                    }
                 });
             }
         });
@@ -188,7 +206,6 @@ fn instance_settings(ui: &mut egui::Ui, settings: &mut InstanceSettings, profile
                 ui.add(egui::DragValue::new(&mut scrolls.ticket_threshold).range(0..=30));
             });
             theme::check(ui, &mut scrolls.random_wait, "切换时随机等待 5～25 秒");
-            theme::check(ui, &mut scrolls.start_with_raid, "先运行个人突破");
         });
         theme::section(ui, "探索配置", true, |ui| {
             exploration_settings(ui, &mut settings.exploration, profile.id, true);
@@ -350,7 +367,12 @@ fn orochi_settings(
                 theme::combo(ui, "组队身份", 176.0)
                     .selected_text(settings.mode.label())
                     .show_ui(ui, |ui| {
-                        for mode in [TeamMode::Solo, TeamMode::Leader, TeamMode::Member] {
+                        for mode in [
+                            TeamMode::Solo,
+                            TeamMode::Leader,
+                            TeamMode::Member,
+                            TeamMode::Wild,
+                        ] {
                             theme::select(ui, &mut settings.mode, mode, mode.label());
                         }
                     });
@@ -389,6 +411,7 @@ fn orochi_invite_settings(ui: &mut egui::Ui, settings: &mut BattleTaskSettings) 
         match settings.mode {
             TeamMode::Solo => hint(ui, "选择队长或队员后可配置邀请。"),
             TeamMode::Member => duration_field(ui, "等待时间", &mut invite.wait_seconds),
+            TeamMode::Wild => duration_field(ui, "等待开战时间", &mut invite.wait_seconds),
             TeamMode::Leader => {
                 theme::field(ui, "邀请人数", |ui| {
                     theme::combo(ui, "邀请人数", 176.0)
@@ -462,7 +485,7 @@ fn climb_settings(ui: &mut egui::Ui, settings: &mut ClimbSettings, profile_id: u
                 theme::field(ui, &label, |ui| {
                     ui.add_enabled(
                         *enabled,
-                        egui::DragValue::new(limit).range(1..=9999).suffix(" 次"),
+                        egui::DragValue::new(limit).range(0..=9999).suffix(" 次"),
                     );
                 });
             }
@@ -482,6 +505,19 @@ fn climb_settings(ui: &mut egui::Ui, settings: &mut ClimbSettings, profile_id: u
             });
             if settings.enable_boss && (settings.enable_pass || settings.enable_ap) {
                 hint(ui, "偿还之夜在门票和体力爬塔结束后运行。");
+            }
+            let mut limit_time = settings.time_limit_seconds.is_some();
+            if ui.checkbox(&mut limit_time, "限制总运行时长").changed() {
+                settings.time_limit_seconds = limit_time.then_some(1800);
+            }
+            if let Some(seconds) = &mut settings.time_limit_seconds {
+                theme::field(ui, "总运行时长", |ui| {
+                    ui.add(
+                        egui::DragValue::new(seconds)
+                            .range(1..=86_400)
+                            .suffix(" 秒"),
+                    );
+                });
             }
             theme::check(ui, &mut settings.random_pause, "挑战前随机短暂停留");
             theme::check(ui, &mut settings.random_input, "战斗中随机点击或滑动");
