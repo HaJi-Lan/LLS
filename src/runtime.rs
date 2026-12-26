@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -9,7 +9,7 @@ use crate::connections::{TargetId, TargetSession};
 use crate::logs::screenshots::ErrorScreenshots;
 use crate::profiles::TaskProfile;
 use crate::tasks::{
-    abyss::AbyssRun, climb::ClimbRun, common::Action, soul::SoulRun, TaskDefinition,
+    TaskDefinition, abyss::AbyssRun, climb::ClimbRun, common::Action, soul::SoulRun,
 };
 use crate::{
     costume::CostumeDetector,
@@ -54,6 +54,7 @@ struct Worker {
 #[derive(Default)]
 pub struct RunRegistry {
     workers: HashMap<u64, Worker>,
+    ocr: Weak<Mutex<Option<Ocr>>>,
 }
 
 impl RunRegistry {
@@ -75,6 +76,11 @@ impl RunRegistry {
         let worker_target_lost = Arc::clone(&target_lost);
         let profile_id = profile.id;
         let task_name = task.name;
+        let ocr = self.ocr.upgrade().unwrap_or_else(|| {
+            let shared = Arc::new(Mutex::new(None));
+            self.ocr = Arc::downgrade(&shared);
+            shared
+        });
         let handle = thread::spawn(move || {
             execute_task(
                 profile,
@@ -84,6 +90,7 @@ impl RunRegistry {
                 worker_cancellation,
                 worker_target_lost,
                 sender,
+                &ocr,
             );
         });
 
@@ -201,6 +208,7 @@ fn execute_task(
     cancellation: Arc<AtomicBool>,
     target_lost: Arc<AtomicBool>,
     events: Sender<RunEventKind>,
+    ocr: &Mutex<Option<Ocr>>,
 ) {
     let mut screenshots = ErrorScreenshots::default();
     let result = monitor(
@@ -211,6 +219,7 @@ fn execute_task(
         &cancellation,
         &events,
         &mut screenshots,
+        ocr,
     );
     if result.is_err() && !cancellation.load(Ordering::Acquire) {
         wait_for_next_frame(Duration::from_millis(500), &cancellation);
@@ -243,6 +252,7 @@ fn monitor(
     cancellation: &AtomicBool,
     events: &Sender<RunEventKind>,
     screenshots: &mut ErrorScreenshots,
+    ocr: &Mutex<Option<Ocr>>,
 ) -> Result<(), String> {
     let cancelled = || cancellation.load(Ordering::Acquire);
     let log = |text| {
@@ -292,7 +302,6 @@ fn monitor(
         )?
         .map(|run| TaskRun::Dungeon(Box::new(run)))
     };
-    let mut ocr = None;
     let mut next_costume = Instant::now();
     let mut previous_costumes: Vec<&str> = Vec::new();
     let mut next_popup = Instant::now();
@@ -355,7 +364,8 @@ fn monitor(
             let mut action = emergency::invitation(&gray, &config.friend_invitation);
             if action.is_none() && config.home_client_clear {
                 if let Some(point) = emergency::cache_confirm_button(&gray) {
-                    if emergency::is_cache_prompt(&ocr_text(&mut ocr, &frame)?) {
+                    let text = with_ocr(ocr, cancellation, |engine| engine.read(&frame))?;
+                    if emergency::is_cache_prompt(&text) {
                         // OCR takes time. Recheck the button in a fresh frame before clicking.
                         let current = screenshots
                             .capture(session)
@@ -389,9 +399,8 @@ fn monitor(
         }
 
         if reported_size != Some((frame.width, frame.height)) {
-            let count = ocr_text(&mut ocr, &frame)?.len();
             log(format!(
-                "{source} · 原始采集 {}×{} · 任务识别 {}×{} · PP-OCRv6 识别到 {count} 行文字",
+                "{source} · 原始采集 {}×{} · 任务识别 {}×{}",
                 frame.width,
                 frame.height,
                 gray.width(),
@@ -413,9 +422,7 @@ fn monitor(
         }
         if let Some(task) = &mut task {
             let mut read = |crop: &image::RgbImage, mode| {
-                ocr_engine(&mut ocr)?
-                    .read_lines(crop, mode)
-                    .map_err(|error| format!("任务 OCR 失败：{error}"))
+                with_ocr(ocr, cancellation, |engine| engine.read_lines(crop, mode))
             };
             let action = match task {
                 TaskRun::Dungeon(run) => run.step(&gray, &costumes, read)?,
@@ -429,13 +436,16 @@ fn monitor(
                     let _ = events.send(RunEventKind::Finished(message));
                     return Ok(());
                 }
-                Action::Click(point) => {
+                Action::Click(point) | Action::ClickWithProgress(point, _) => {
                     if cancelled() {
                         break;
                     }
                     session
                         .pointer(&[vision::frame_point(point, &frame)])
                         .map_err(|error| error.message)?;
+                    if let Action::ClickWithProgress(_, message) = action {
+                        log(message);
+                    }
                 }
                 Action::Drag(start, end) => {
                     if cancelled() {
@@ -462,20 +472,29 @@ fn monitor(
     Ok(())
 }
 
-fn ocr_text(
-    ocr: &mut Option<Ocr>,
-    frame: &crate::connections::PreviewImage,
-) -> Result<Vec<String>, String> {
-    ocr_engine(ocr)?
-        .read(frame)
-        .map_err(|error| format!("PP-OCRv6 推理失败：{error}"))
-}
-
-fn ocr_engine(ocr: &mut Option<Ocr>) -> Result<&mut Ocr, String> {
-    Ok(match ocr {
+fn with_ocr<T>(
+    shared: &Mutex<Option<Ocr>>,
+    cancellation: &AtomicBool,
+    read: impl FnOnce(&mut Ocr) -> Result<T, Box<dyn std::error::Error>>,
+) -> Result<T, String> {
+    let mut ocr = loop {
+        if cancellation.load(Ordering::Acquire) {
+            return Err("OCR 等待已取消".into());
+        }
+        match shared.try_lock() {
+            Ok(ocr) => break ocr,
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
+            Err(TryLockError::Poisoned(_)) => return Err("OCR 会话意外中断".into()),
+        }
+    };
+    let engine = match ocr.as_mut() {
         Some(engine) => engine,
         None => ocr.insert(Ocr::new().map_err(|error| format!("PP-OCRv6 初始化失败：{error}"))?),
-    })
+    };
+    if cancellation.load(Ordering::Acquire) {
+        return Err("OCR 推理已取消".into());
+    }
+    read(engine).map_err(|error| format!("PP-OCRv6 推理失败：{error}"))
 }
 
 fn wait_for_next_frame(delay: Duration, cancellation: &AtomicBool) {
@@ -493,7 +512,7 @@ fn wait_for_next_frame(delay: Duration, cancellation: &AtomicBool) {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use super::{RunEventKind, RunRegistry, StartError, StopError};
+    use super::{RunEventKind, RunRegistry, StartError, StopError, with_ocr};
     use crate::connections::{ConnectionError, TargetSession};
     use crate::global_config::GlobalConfig;
     use crate::profiles::TaskProfile;
@@ -567,10 +586,21 @@ mod tests {
         registry
             .start(profile(1), task(), session(true), GlobalConfig::default())
             .unwrap();
+        let shared_ocr = registry.ocr.clone();
         registry
             .start(profile(2), task(), session(true), GlobalConfig::default())
             .unwrap();
 
+        assert!(shared_ocr.ptr_eq(&registry.ocr));
+        assert!(
+            registry
+                .ocr
+                .upgrade()
+                .unwrap()
+                .try_lock()
+                .unwrap()
+                .is_none()
+        );
         assert!(registry.is_running(1));
         assert!(registry.is_running(2));
         assert_eq!(
@@ -632,6 +662,23 @@ mod tests {
                 && matches!(&event.kind, RunEventKind::Failed(message) if message.starts_with("target offline"))
         }));
         assert!(!registry.is_running(1));
+        assert!(registry.ocr.upgrade().is_none());
+    }
+
+    #[test]
+    fn cancelled_ocr_request_can_leave_while_another_task_holds_the_session() {
+        let shared = std::sync::Mutex::new(None);
+        let cancellation = AtomicBool::new(false);
+        let session = shared.lock().unwrap();
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| {
+                with_ocr::<()>(&shared, &cancellation, |_| panic!("request was cancelled"))
+            });
+            cancellation.store(true, Ordering::Release);
+            let result = waiting.join().unwrap();
+            assert!(matches!(result, Err(error) if error.contains("取消")));
+        });
+        assert!(session.is_none());
     }
 
     #[test]

@@ -146,8 +146,34 @@ impl RaidRun {
         self.retreating
     }
 
-    fn confirmed_retreat(&self) -> bool {
+    pub(super) fn confirmed_retreat(&self) -> bool {
         self.retreating && self.requested_exit && self.confirmed_exit > 0
+    }
+
+    pub(super) fn retreat_attempt(&self) -> u8 {
+        self.retreats + 1
+    }
+
+    pub(super) fn normal_start_message(&self) -> Option<String> {
+        let slot = self.slot?;
+        if !self.settings.retreat_four {
+            Some("个人突破 · 退四已关闭".into())
+        } else if slot != 0 && self.retreats == 0 {
+            Some(format!(
+                "个人突破 · 按勋章顺序挑战第 {} 格，选到首格时执行退四",
+                slot + 1
+            ))
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn returned_from_retreat(&self, frame: &GrayImage, rules: &Templates) -> bool {
+        self.confirmed_retreat()
+            && rules.find(frame, "rr_person").is_some()
+            && rules.find(frame, "fire").is_none()
+            && rules.find(frame, "ui_confirm").is_none()
+            && rules.find(frame, "ui_confirm_samll").is_none()
     }
 
     pub(super) fn record(&mut self, won: bool) -> Option<u8> {
@@ -210,10 +236,7 @@ impl RaidRun {
         now: Instant,
         allow_ready: bool,
         battle_exit: Option<Point>,
-    ) -> Option<Action> {
-        if !self.retreating {
-            return None;
-        }
+    ) -> Action {
         let find = |key| rules.find(frame, key);
         if self.requested_exit {
             if self.confirmed_exit < 2
@@ -224,7 +247,11 @@ impl RaidRun {
                 if let Some(point) = find("ui_confirm").or_else(|| find("ui_confirm_samll")) {
                     self.confirmed_exit += 1;
                     self.last_confirm = Some(now);
-                    return Some(Action::Click(point));
+                    let attempt = self.retreat_attempt();
+                    return Action::ClickWithProgress(
+                        point,
+                        format!("个人突破 · 第 {attempt}/4 次已点击撤退确认，等待返回列表"),
+                    );
                 }
             }
         } else if find("rr_person").is_none()
@@ -234,13 +261,13 @@ impl RaidRun {
         {
             if let Some(point) = find("exit").or(battle_exit) {
                 self.requested_exit = true;
-                return Some(Action::Click(point));
+                return Action::Click(point);
             }
             if let Some(point) = self.prepare(frame, rules, allow_ready) {
-                return Some(Action::Click(point));
+                return Action::Click(point);
             }
         }
-        Some(Action::Wait)
+        Action::Wait
     }
 
     pub(super) fn prepare(

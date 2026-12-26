@@ -63,31 +63,38 @@ pub fn header(
                         action = ProfileAction::Start(profile.id);
                     }
 
+                    ui.add_space(4.0);
+                    ui.menu_button("管理", |ui| {
+                        ui.set_min_width(148.0);
+                        if theme::option(ui, false, "新建配置").clicked() {
+                            action = ProfileAction::Create;
+                            ui.close_menu();
+                        }
+                        ui.add_enabled_ui(!running, |ui| {
+                            if theme::option(ui, false, "重命名当前配置").clicked() {
+                                context.data_mut(|data| {
+                                    data.insert_temp(rename_id, (profile.id, profile.name.clone()))
+                                });
+                                ui.memory_mut(|memory| {
+                                    memory.request_focus(rename_id.with("name"))
+                                });
+                                ui.close_menu();
+                            }
+                            if theme::option(ui, false, "删除当前配置").clicked() {
+                                action = ProfileAction::Delete(profile.id);
+                                ui.close_menu();
+                            }
+                        });
+                    })
+                    .response
+                    .on_hover_text("新建、重命名或删除配置");
+
                     theme::combo(ui, "task-profile", 156.0)
                         .selected_text(&profile.name)
                         .show_ui(ui, |ui| {
-                            if theme::option(ui, false, "新建配置").clicked() {
-                                action = ProfileAction::Create;
-                            }
-                            ui.add_enabled_ui(!running, |ui| {
-                                if theme::option(ui, false, "重命名当前配置").clicked() {
-                                    context.data_mut(|data| {
-                                        data.insert_temp(
-                                            rename_id,
-                                            (profile.id, profile.name.clone()),
-                                        )
-                                    });
-                                    ui.memory_mut(|memory| {
-                                        memory.request_focus(rename_id.with("name"))
-                                    });
-                                }
-                                if theme::option(ui, false, "删除当前配置").clicked() {
-                                    action = ProfileAction::Delete(profile.id);
-                                }
-                            });
-                            ui.separator();
                             for candidate in profiles {
                                 if theme::option(ui, candidate.id == profile.id, &candidate.name)
+                                    .on_hover_text(&candidate.name)
                                     .clicked()
                                 {
                                     action = ProfileAction::Select(candidate.id);
@@ -95,7 +102,7 @@ pub fn header(
                             }
                         })
                         .response
-                        .on_hover_text("管理任务配置");
+                        .on_hover_text(&profile.name);
                     ui.label(RichText::new("配置").color(theme::MUTED));
                 });
             });

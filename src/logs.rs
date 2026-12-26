@@ -185,6 +185,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn log_panel_stays_in_bounds_as_long_errors_arrive_and_window_resizes() {
+        use eframe::egui;
+
+        let temp = tempfile::tempdir().unwrap();
+        let mut logs = TaskLogs {
+            directory: Ok(temp.path().join("logs")),
+            entries: HashMap::new(),
+            save_error: None,
+        };
+        let context = egui::Context::default();
+        context.style_mut(|style| style.spacing.item_spacing = egui::vec2(10.0, 9.0));
+        let mut panel = crate::ui::logs::Panel::default();
+        let long_error = format!("capture failed\n{}", "C:\\logs\\capture.png".repeat(100));
+
+        for (index, size) in [[348.0, 460.0], [348.0, 460.0], [284.0, 300.0]]
+            .into_iter()
+            .enumerate()
+        {
+            if index == 1 {
+                for _ in 0..4 {
+                    logs.record(1, "配置 1", "个人突破", Level::Error, long_error.clone());
+                }
+                logs.save_error = Some(long_error.clone());
+            }
+            let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size.into());
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(screen_rect),
+                    ..Default::default()
+                },
+                |context| {
+                    let response = egui::CentralPanel::default().show(context, |ui| {
+                        let bounds = ui.available_rect_before_wrap();
+                        let status = logs.entries(1).next_back().map_or("Ready", |e| &e.message);
+                        panel.show(ui, &logs, 1, status, false);
+                        assert!(bounds.expand(1.0).contains_rect(ui.min_rect()));
+                    });
+                    assert!(screen_rect
+                        .expand(1.0)
+                        .contains_rect(response.response.rect));
+                },
+            );
+        }
+    }
+
+    #[test]
     fn appends_task_and_error_logs_across_instances() {
         let temp = tempfile::tempdir().unwrap();
         let directory = temp.path().join("logs");

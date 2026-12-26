@@ -31,13 +31,18 @@ impl Panel {
             ui.horizontal_top(|ui| {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 19.0), egui::Sense::hover());
                 ui.painter().circle_filled(rect.center(), 3.5, dot);
-                ui.label(RichText::new(status).strong());
+                ui.add(egui::Label::new(RichText::new(status).strong()).truncate())
+                    .on_hover_text(status);
             });
         });
 
         ui.horizontal_wrapped(|ui| {
-            theme::select(ui, &mut self.errors_only, false, "全部");
-            theme::select(ui, &mut self.errors_only, true, "仅错误");
+            if ui.selectable_label(!self.errors_only, "全部").clicked() {
+                self.errors_only = false;
+            }
+            if ui.selectable_label(self.errors_only, "仅错误").clicked() {
+                self.errors_only = true;
+            }
             let location = logs.directory().map(|path| path.display().to_string());
             if ui
                 .add_enabled(location.is_some(), egui::Button::new("打开日志目录"))
@@ -47,11 +52,15 @@ impl Panel {
                 self.open_error = logs.open_directory().err().map(|error| error.to_string());
             }
         });
-        if let Some(error) = &logs.save_error {
-            ui.colored_label(theme::ERROR, format!("日志保存失败：{error}"));
-        }
-        if let Some(error) = &self.open_error {
-            ui.colored_label(theme::ERROR, format!("无法打开日志目录：{error}"));
+        for (label, error) in [
+            ("日志保存失败", &logs.save_error),
+            ("无法打开日志目录", &self.open_error),
+        ] {
+            if let Some(error) = error {
+                let message = format!("{label}：{error}");
+                ui.add(egui::Label::new(RichText::new(&message).color(theme::ERROR)).truncate())
+                    .on_hover_text(message);
+            }
         }
 
         let entries = entries.filter(|entry| !self.errors_only || entry.level == Level::Error);
@@ -67,11 +76,16 @@ impl Panel {
             return;
         }
 
+        // Keep long messages and scroll state from resizing the enclosing side panel.
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let mut viewport = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        viewport.set_clip_rect(rect.intersect(ui.clip_rect()));
         egui::ScrollArea::vertical()
             .id_salt(("task-log", profile_id, self.errors_only))
+            .min_scrolled_height(0.0)
             .auto_shrink([false, false])
             .stick_to_bottom(true)
-            .show(ui, |ui| {
+            .show(&mut viewport, |ui| {
                 for entry in entries {
                     let (accent, fill) = colors(entry.level);
                     theme::tile(fill, 9.0).show(ui, |ui| {
@@ -84,9 +98,20 @@ impl Panel {
                                     .strong()
                                     .color(accent),
                             );
-                            ui.label(RichText::new(&entry.task).small().weak());
+                            ui.add(
+                                egui::Label::new(RichText::new(&entry.task).small().weak())
+                                    .truncate(),
+                            )
+                            .on_hover_text(&entry.task);
                         });
-                        ui.add(egui::Label::new(&entry.message).wrap().selectable(true));
+                        let mut message = egui::text::LayoutJob::simple(
+                            entry.message.clone(),
+                            egui::TextStyle::Body.resolve(ui.style()),
+                            ui.visuals().text_color(),
+                            ui.available_width(),
+                        );
+                        message.wrap.break_anywhere = true;
+                        ui.add(egui::Label::new(message).wrap().selectable(true));
                     });
                 }
             });

@@ -9,6 +9,7 @@ pub(super) mod templates;
 pub enum Action {
     Wait,
     Click(Point),
+    ClickWithProgress(Point, String),
     Drag(Point, Point),
     Progress(String),
     Done(String),

@@ -8,7 +8,7 @@ use crate::connections::{Point, PreviewImage};
 type OcrError = Box<dyn std::error::Error>;
 
 pub struct Ocr {
-    detector: Session,
+    detector: Option<Session>,
     recognizer: Session,
     dictionary: Vec<&'static str>,
 }
@@ -43,18 +43,13 @@ impl Ocr {
         } else {
             return Err("当前平台需要通过 ORT_DYLIB_PATH 提供 ONNX Runtime 1.24".into());
         }
-        let detector = Session::builder()?
-            .with_intra_threads(2)?
-            .commit_from_memory(include_bytes!("../assets/ocr/PP-OCRv6_det_small.onnx"))?;
-        let recognizer = Session::builder()?
-            .with_intra_threads(2)?
-            .commit_from_memory(include_bytes!("../assets/ocr/PP-OCRv6_rec_small.onnx"))?;
+        let recognizer = load_model(include_bytes!("../assets/ocr/PP-OCRv6_rec_small.onnx"))?;
         let dictionary = std::iter::once("")
             .chain(include_str!("../assets/ocr/ppocrv6_dict.txt").lines())
             .chain(std::iter::once(" "))
             .collect();
         Ok(Self {
-            detector,
+            detector: None,
             recognizer,
             dictionary,
         })
@@ -114,7 +109,13 @@ impl Ocr {
         );
         let tensor = image_tensor(&input, input.width())?;
         let regions = {
-            let outputs = self.detector.run(ort::inputs![tensor])?;
+            let detector = match &mut self.detector {
+                Some(detector) => detector,
+                None => self.detector.insert(load_model(include_bytes!(
+                    "../assets/ocr/PP-OCRv6_det_small.onnx"
+                ))?),
+            };
+            let outputs = detector.run(ort::inputs![tensor])?;
             let (shape, map) = outputs[0].try_extract_tensor::<f32>()?;
             let [1, 1, height, width] = shape.as_ref() else {
                 return Err(format!("PP-OCRv6 检测输出尺寸无效：{shape:?}").into());
@@ -156,6 +157,13 @@ impl Ocr {
         }
         Ok(decode_ctc(scores, &self.dictionary, minimum))
     }
+}
+
+fn load_model(model: &[u8]) -> Result<Session, OcrError> {
+    Ok(Session::builder()?
+        .with_intra_threads(2)?
+        .with_execution_providers([ort::ep::CPU::default().with_arena_allocator(false).build()])?
+        .commit_from_memory(model)?)
 }
 
 fn image_tensor(input: &RgbImage, width: u32) -> Result<Tensor<f32>, OcrError> {

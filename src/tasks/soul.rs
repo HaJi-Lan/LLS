@@ -392,7 +392,10 @@ impl SoulRun {
                     }
                 )
             {
-                return Err("个人突破退四超时，未确认撤退结果，任务已停止".into());
+                let attempt = self.raid.as_ref().unwrap().retreat_attempt();
+                return Err(format!(
+                    "个人突破 · 第 {attempt}/4 次撤退超时，未确认结果，任务已停止"
+                ));
             }
             if matches!(self.dungeon, Dungeon::Goryou(_)) {
                 return Ok(self.done("御灵之境提前结束，未能确认副本页面或战斗结果"));
@@ -489,10 +492,23 @@ impl SoulRun {
                 let allow_ready =
                     self.deadline.saturating_duration_since(now) <= Duration::from_secs(remaining);
                 if retreating {
-                    if let Some(action) =
-                        raid.retreat(frame, &self.templates, now, allow_ready, raid_exit)
-                    {
-                        if matches!(action, Action::Click(_)) {
+                    let settled = matches!(
+                        self.battle,
+                        Battle::InProgress {
+                            outcome: Some(_),
+                            ..
+                        }
+                    );
+                    if !settled {
+                        if raid_exit.is_none() && raid.returned_from_retreat(frame, &self.templates)
+                        {
+                            self.battle = Battle::InProgress {
+                                counted: true,
+                                outcome: Some(false),
+                            };
+                        } else {
+                            let action =
+                                raid.retreat(frame, &self.templates, now, allow_ready, raid_exit);
                             return Ok(self.delay_action(action, Duration::from_millis(450)));
                         }
                     }
@@ -618,6 +634,15 @@ impl SoulRun {
             }
             if returned {
                 let outcome = outcome.ok_or("已返回副本页面，但未识别到本场战斗结算")?;
+                let interrupted_retreat =
+                    retreating.then(|| self.raid.as_ref().unwrap().retreat_attempt());
+                if let Some(attempt) = interrupted_retreat {
+                    if !outcome && !self.raid.as_ref().unwrap().confirmed_retreat() {
+                        return Err(format!(
+                            "个人突破 · 第 {attempt}/4 次战败，未确认撤退，任务已停止"
+                        ));
+                    }
+                }
                 let retreat = self.raid.as_mut().and_then(|raid| raid.record(outcome));
                 if matches!(self.dungeon, Dungeon::Goryou(_)) {
                     self.tickets.previous = self.outstanding_ticket.take();
@@ -629,6 +654,11 @@ impl SoulRun {
                 let progress = retreat.map_or(progress, |attempt| {
                     format!("个人突破 · 首个结界已撤退 {attempt}/4 次")
                 });
+                if let Some(attempt) = interrupted_retreat.filter(|_| outcome) {
+                    return Ok(Action::Progress(format!(
+                        "个人突破 · 第 {attempt}/4 次撤退期间战斗已获胜，结束本轮退四 · {progress}"
+                    )));
+                }
                 return Ok(Action::Progress(progress));
             }
             return Ok(Action::Wait);
@@ -931,7 +961,12 @@ impl SoulRun {
                                 self.battle = Battle::Starting;
                                 self.deadline = now + Duration::from_secs(45);
                             }
-                            return Ok(self.click(point, Duration::from_millis(500)));
+                            let attempt = raid.retreat_attempt();
+                            let action = Action::ClickWithProgress(
+                                point,
+                                format!("个人突破 · 开始首个结界第 {attempt}/4 次撤退"),
+                            );
+                            return Ok(self.delay_action(action, Duration::from_millis(500)));
                         }
                         RaidAction::Start(point) => Some(point),
                         RaidAction::Input(Action::Done(reason)) => {
@@ -1090,6 +1125,17 @@ impl SoulRun {
                     self.battle = Battle::Starting;
                     if self.raid.is_some() {
                         self.deadline = now + Duration::from_secs(RAID_ENTRY_SECONDS);
+                        if let Some(message) = self
+                            .raid
+                            .as_ref()
+                            .filter(|_| self.phase_completed == 0)
+                            .and_then(RaidRun::normal_start_message)
+                        {
+                            return Ok(self.delay_action(
+                                Action::ClickWithProgress(point, message),
+                                Duration::from_secs(2),
+                            ));
+                        }
                     } else if self.orochi.is_some() {
                         self.deadline = now + Duration::from_secs(30);
                     }
@@ -1454,7 +1500,10 @@ impl SoulRun {
     }
 
     fn delay_action(&mut self, action: Action, delay: Duration) -> Action {
-        if matches!(action, Action::Click(_) | Action::Drag(_, _)) {
+        if matches!(
+            action,
+            Action::Click(_) | Action::ClickWithProgress(..) | Action::Drag(_, _)
+        ) {
             self.next_input = Instant::now() + delay;
         }
         action
@@ -1595,10 +1644,19 @@ mod tests {
                 step(&list),
                 Action::Click(Point { x: 347, y: 207 })
             ));
-            assert!(matches!(step(&selected), Action::Click(_)));
+            assert!(
+                matches!(step(&selected), Action::ClickWithProgress(_, message)
+                if message.contains(&format!("第 {attempt}/4 次撤退")))
+            );
+            assert!(matches!(step(&selected), Action::Wait));
             assert!(matches!(step(&battle), Action::Click(point) if point.x < 60));
-            assert!(matches!(step(&confirm), Action::Click(_)));
-            assert!(matches!(step(&defeat), Action::Click(_)));
+            assert!(
+                matches!(step(&confirm), Action::ClickWithProgress(_, message)
+                if message.contains("已点击撤退确认"))
+            );
+            if attempt % 2 == 0 {
+                assert!(matches!(step(&defeat), Action::Click(_)));
+            }
             assert!(matches!(step(&list), Action::Progress(message)
                 if message.contains(&format!("已撤退 {attempt}/4 次"))));
         }
