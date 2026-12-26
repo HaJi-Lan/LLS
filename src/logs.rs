@@ -6,6 +6,8 @@ use std::{
     process::Command,
 };
 
+pub(crate) mod screenshots;
+
 const PANEL_LIMIT: usize = 500;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

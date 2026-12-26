@@ -144,6 +144,7 @@ enum Phase {
     Navigate,
     Assemble,
     Report,
+    StartTravel,
     Travel,
     Prepare,
     Fight,
@@ -166,8 +167,9 @@ pub struct AbyssRun {
     deadline: Instant,
     next_input: Instant,
     attempts: u8,
-    retries: u8,
+    prepare_clicked_at: Option<Instant>,
     retreat_at: Instant,
+    reported_assembly: bool,
 }
 
 impl AbyssRun {
@@ -209,8 +211,9 @@ impl AbyssRun {
             deadline: now + Duration::from_secs(90),
             next_input: now,
             attempts: 0,
-            retries: 0,
+            prepare_clicked_at: None,
             retreat_at: now,
+            reported_assembly: false,
         })
     }
 
@@ -219,7 +222,6 @@ impl AbyssRun {
         if matches!(self.phase, Phase::Fight | Phase::Settle) {
             self.record_battle();
         }
-        self.retries = 0;
         self.next_input = now;
         if self.phase == Phase::ReturnHome || self.counts == QUOTAS {
             self.enter(Phase::ReturnHome, now, 60);
@@ -231,6 +233,9 @@ impl AbyssRun {
     pub fn pause_for(&mut self, delay: Duration) {
         self.deadline += delay;
         self.retreat_at += delay;
+        if let Some(clicked_at) = &mut self.prepare_clicked_at {
+            *clicked_at += delay;
+        }
     }
 
     pub fn step(
@@ -247,6 +252,7 @@ impl AbyssRun {
         if matches!(action, Action::Click(_) | Action::Drag(_, _)) {
             let delay = match self.phase {
                 Phase::Report => 1500,
+                Phase::StartTravel => 3000,
                 Phase::Navigate => 2100,
                 Phase::Fight => 650,
                 _ => 1200,
@@ -268,22 +274,15 @@ impl AbyssRun {
         let navigation = find("abyss_navigation");
         let back = find("back");
 
-        if now >= self.deadline {
-            if self.phase == Phase::Travel {
-                self.retries += 1;
-                if self.retries == 3 {
-                    self.skip_target(now);
-                    return Ok(Action::Progress("前往暗域目标超时，跳过该目标".into()));
-                }
-                self.enter(Phase::Report, now, 45);
-                return Ok(Action::Wait);
-            }
+        if now >= self.deadline && self.phase != Phase::Travel {
             let area = AREAS[self.area];
             let screen = match self.phase {
                 Phase::Navigate => "进入领域",
                 Phase::Assemble => "等待集结",
                 Phase::Report => "打开战报",
-                Phase::Prepare => "进入战斗",
+                Phase::StartTravel => "确认前往目标",
+                Phase::Prepare if self.prepare_clicked_at.is_some() => "确认开战",
+                Phase::Prepare => "等待准备界面",
                 Phase::Fight | Phase::Settle => "离开战斗",
                 Phase::ReturnHome => "返回庭院",
                 Phase::Travel => unreachable!(),
@@ -342,8 +341,20 @@ impl AbyssRun {
                 Ok(click(back))
             }
             Phase::Assemble => {
-                if navigation.is_some() && find("wait_to_start").is_none() {
+                if find("wait_to_start").is_some() {
+                    if !self.reported_assembly {
+                        self.reported_assembly = true;
+                        return Ok(Action::Progress(format!(
+                            "{}暗域 · 集结中，等待开放挑战",
+                            AREAS[self.area]
+                        )));
+                    }
+                } else if report || navigation.is_some() {
                     self.enter(Phase::Report, now, 45);
+                    return Ok(Action::Progress(format!(
+                        "{}暗域 · 开始从战报寻找目标",
+                        AREAS[self.area]
+                    )));
                 }
                 Ok(Action::Wait)
             }
@@ -361,19 +372,21 @@ impl AbyssRun {
                         self.visited += 1;
                         self.area = (self.area + 1) % 4;
                         self.cursor = 0;
-                        self.retries = 0;
                         self.enter(Phase::Navigate, now, 90);
                     }
                     return Ok(Action::Wait);
                 }
-                if !report {
-                    return Ok(click(navigation));
-                }
                 if self.attempts > 0 {
-                    if let Some(point) = find("abyss_goto_enemy") {
-                        self.enter(Phase::Travel, now, 20);
+                    if let Some(point) = find("ensure_button") {
                         return Ok(Action::Click(point));
                     }
+                    if let Some(point) = find("abyss_goto_enemy") {
+                        self.enter(Phase::StartTravel, now, 45);
+                        return Ok(Action::Click(point));
+                    }
+                }
+                if !report {
+                    return Ok(click(navigation));
                 }
                 if self.attempts == 3 {
                     self.skip_target(now);
@@ -382,19 +395,39 @@ impl AbyssRun {
                 self.attempts += 1;
                 Ok(Action::Click(self.targets[self.cursor].1))
             }
-            Phase::Travel => {
-                if let Some(point) = find("ensure_button") {
+            Phase::StartTravel | Phase::Travel => {
+                let starting = self.phase == Phase::StartTravel;
+                let expired = now >= self.deadline;
+                let confirm = find("ensure_button");
+                if let Some(point) = confirm.filter(|_| !expired) {
+                    if !starting {
+                        self.enter(Phase::StartTravel, now, 45);
+                    }
                     return Ok(Action::Click(point));
                 }
-                if let Some(point) = find("abyss_fire") {
+                if starting {
+                    if let Some(point) = find("abyss_goto_enemy") {
+                        return Ok(Action::Click(point));
+                    }
+                }
+                if let Some(point) = find("abyss_fire").filter(|_| confirm.is_none()) {
                     self.control.reset_battle();
                     self.enter(Phase::Prepare, now, 45);
                     return Ok(Action::Click(point));
                 }
+                if starting {
+                    self.enter(Phase::Travel, now, 20);
+                } else if expired {
+                    self.enter(Phase::Report, now, 45);
+                    let Point { x, y } = self.targets[self.cursor].1;
+                    return Ok(Action::Progress(format!(
+                        "狭间暗域 · 等待挑战按钮超时（20 秒），返回战报重试目标 ({x}, {y})"
+                    )));
+                }
                 Ok(Action::Wait)
             }
             Phase::Prepare | Phase::Fight | Phase::Settle => {
-                self.battle_step(frame, read, now, navigation.is_some())
+                self.battle_step(frame, read, now, navigation.is_some() || report)
             }
             Phase::ReturnHome => {
                 if costumes.is_courtyard(frame) {
@@ -428,22 +461,46 @@ impl AbyssRun {
         }
         if in_area && matches!(self.phase, Phase::Fight | Phase::Settle) {
             self.record_battle();
-            self.retries = 0;
             self.enter(Phase::Report, now, 45);
             return Ok(Action::Progress(self.summary()));
         }
+        let exit = find("exit").or_else(|| {
+            if in_area {
+                None
+            } else {
+                self.rules.find_in(frame, "exit", [0, 0, 92, 86])
+            }
+        });
+        let hud = themed("battle_info").is_some() || self.control.battle_hud(frame);
         if self.phase == Phase::Prepare {
             if let Some(point) = find("ensure_button") {
+                self.prepare_clicked_at = None;
                 return Ok(Action::Click(point));
             }
-            if let Some(point) = self.control.prepare_with(frame, find("equipping")) {
-                return Ok(Action::Click(point));
+            if !hud && exit.is_none() {
+                let ready = find("equipping");
+                if let Some(point) = self.control.prepare_with(frame, ready) {
+                    // Only an actual ready click can confirm entry when the button disappears.
+                    self.prepare_clicked_at = self
+                        .control
+                        .prepare_button(frame)
+                        .or(ready)
+                        .filter(|ready| (ready.x, ready.y) == (point.x, point.y))
+                        .map(|_| now);
+                    return Ok(Action::Click(point));
+                }
+                let challenge = find("abyss_fire");
+                if in_area || challenge.is_some() {
+                    self.prepare_clicked_at = None;
+                    return Ok(click(challenge));
+                }
+                if !self
+                    .prepare_clicked_at
+                    .is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(4))
+                {
+                    return Ok(Action::Wait);
+                }
             }
-        }
-        let exit = find("exit");
-        let confirm = find("ui_confirm").or_else(|| find("ensure_button"));
-        let hud = themed("battle_info").is_some() || self.control.battle_hud(frame);
-        if self.phase == Phase::Prepare && (exit.is_some() || hud) {
             let kind = self.targets[self.cursor].0;
             let seconds = if self.settings.timed_combat {
                 self.settings.combat_seconds[kind as usize]
@@ -452,7 +509,16 @@ impl AbyssRun {
             };
             self.retreat_at = now + Duration::from_secs(seconds.into());
             self.enter(Phase::Fight, now, u64::from(seconds) + 45);
+            let evidence = if hud || exit.is_some() {
+                "识别到战斗界面"
+            } else {
+                "准备按钮已消失"
+            };
+            return Ok(Action::Progress(format!(
+                "狭间暗域 · {evidence}，开始战斗计时"
+            )));
         }
+        let confirm = find("ui_confirm").or_else(|| find("ensure_button"));
         if self.phase == Phase::Fight && now < self.retreat_at {
             return if hud || exit.is_some() {
                 self.control.battle_input(frame, now, read)
@@ -468,9 +534,6 @@ impl AbyssRun {
         } else if self.phase == Phase::Settle {
             return Ok(click(confirm.or(exit)));
         }
-        if self.phase == Phase::Prepare {
-            return Ok(click(self.rules.find(frame, "abyss_fire")));
-        }
         Ok(Action::Wait)
     }
 
@@ -482,7 +545,6 @@ impl AbyssRun {
 
     fn skip_target(&mut self, now: Instant) {
         self.cursor += 1;
-        self.retries = 0;
         self.enter(Phase::Report, now, 45);
     }
 
@@ -490,6 +552,8 @@ impl AbyssRun {
         self.phase = phase;
         self.deadline = now + Duration::from_secs(seconds);
         self.attempts = 0;
+        self.prepare_clicked_at = None;
+        self.reported_assembly = false;
     }
 
     fn summary(&self) -> String {
@@ -543,7 +607,10 @@ mod tests {
         let assembling = draw(&run, &[&area[..], &[("wait_to_start", 588, 64)]].concat());
         run.advance(&assembling, &costumes, &mut read, now).unwrap();
         assert_eq!(run.phase, Phase::Assemble);
-        run.advance(&assembling, &costumes, &mut read, now).unwrap();
+        assert!(matches!(
+            run.advance(&assembling, &costumes, &mut read, now),
+            Ok(Action::Progress(message)) if message.contains("集结中")
+        ));
         assert_eq!(run.phase, Phase::Assemble);
         run.advance(&ready, &costumes, &mut read, now).unwrap();
         assert_eq!(run.phase, Phase::Report);
@@ -551,6 +618,121 @@ mod tests {
             run.advance(&ready, &costumes, &mut read, now),
             Ok(Action::Click(Point { x: 1225, y: 394 }))
         ));
+    }
+
+    #[test]
+    fn continues_from_a_report_without_the_navigation_button() {
+        let (mut run, costumes) = run();
+        let now = Instant::now();
+        let mut read = |_: &RgbImage, _| Ok(Vec::new());
+        let report = draw(&run, &[("abyss_map", 306, 147)]);
+        let goto = draw(&run, &[("abyss_goto_enemy", 1120, 610)]);
+        let fire = draw(&run, &[("abyss_fire", 1121, 605)]);
+        run.enter(Phase::Assemble, now, 1800);
+        assert!(matches!(
+            run.advance(&report, &costumes, &mut read, now),
+            Ok(Action::Progress(_))
+        ));
+        assert!(matches!(
+            run.advance(&report, &costumes, &mut read, now),
+            Ok(Action::Click(Point { x: 480, y: 440 }))
+        ));
+        assert!(matches!(
+            run.advance(&goto, &costumes, &mut read, now),
+            Ok(Action::Click(_))
+        ));
+        assert_eq!(run.phase, Phase::StartTravel);
+        assert!(matches!(
+            run.advance(&goto, &costumes, &mut read, now),
+            Ok(Action::Click(_))
+        ));
+        assert!(matches!(
+            run.advance(&fire, &costumes, &mut read, now),
+            Ok(Action::Click(_))
+        ));
+        assert_eq!(run.phase, Phase::Prepare);
+    }
+
+    #[test]
+    fn waits_for_cross_region_confirmation_before_starting_the_travel_timeout() {
+        let (mut run, costumes) = run();
+        let now = Instant::now();
+        let confirm = draw(
+            &run,
+            &[("ensure_button", 672, 405), ("abyss_goto_enemy", 1120, 610)],
+        );
+        let blank = GrayImage::new(1280, 720);
+        let fire = draw(&run, &[("abyss_fire", 1121, 605)]);
+        let mut read = |_: &RgbImage, _| Ok(Vec::new());
+        run.enter(Phase::StartTravel, now, 45);
+        let confirmation_time = now + Duration::from_secs(21);
+        let expected = run.rules.find(&confirm, "ensure_button").unwrap();
+        assert!(matches!(
+            run.advance(&confirm, &costumes, &mut read, confirmation_time),
+            Ok(Action::Click(point)) if (point.x, point.y) == (expected.x, expected.y)
+        ));
+        assert_eq!(run.phase, Phase::StartTravel);
+        let travel_start = confirmation_time + Duration::from_secs(3);
+        assert!(matches!(
+            run.advance(&blank, &costumes, &mut read, travel_start),
+            Ok(Action::Wait)
+        ));
+        assert_eq!(run.phase, Phase::Travel);
+        assert_eq!(run.deadline, travel_start + Duration::from_secs(20));
+        assert!(matches!(
+            run.advance(
+                &blank,
+                &costumes,
+                &mut read,
+                run.deadline - Duration::from_millis(1)
+            ),
+            Ok(Action::Wait)
+        ));
+        assert!(matches!(
+            run.advance(&fire, &costumes, &mut read, run.deadline),
+            Ok(Action::Click(_))
+        ));
+        assert_eq!(run.phase, Phase::Prepare);
+    }
+
+    #[test]
+    fn repeatedly_reopens_the_report_for_the_same_target_after_travel_times_out() {
+        let (mut run, costumes) = run();
+        let start = Instant::now();
+        let blank = GrayImage::new(1280, 720);
+        let navigation = draw(&run, &[("abyss_navigation", 1200, 372)]);
+        let report = draw(&run, &[("abyss_map", 306, 147)]);
+        let goto = draw(&run, &[("abyss_goto_enemy", 1120, 610)]);
+        let mut read = |_: &RgbImage, _| Ok(Vec::new());
+        run.enter(Phase::Travel, start, 20);
+        let target = run.targets[0].1;
+        for _ in 0..4 {
+            let now = run.deadline;
+            assert!(matches!(
+                run.advance(&blank, &costumes, &mut read, now),
+                Ok(Action::Progress(message)) if message.contains("返回战报重试")
+            ));
+            assert_eq!(run.cursor, 0);
+            assert_eq!(run.phase, Phase::Report);
+            assert!(matches!(
+                run.advance(&navigation, &costumes, &mut read, now),
+                Ok(Action::Click(Point { x: 1225, y: 394 }))
+            ));
+            for _ in 0..3 {
+                assert!(matches!(
+                    run.advance(&report, &costumes, &mut read, now),
+                    Ok(Action::Click(point)) if (point.x, point.y) == (target.x, target.y)
+                ));
+            }
+            assert!(matches!(
+                run.advance(&goto, &costumes, &mut read, now),
+                Ok(Action::Click(_))
+            ));
+            assert_eq!(run.phase, Phase::StartTravel);
+            run.advance(&blank, &costumes, &mut read, now + Duration::from_secs(3))
+                .unwrap();
+            assert_eq!(run.phase, Phase::Travel);
+        }
     }
 
     #[test]
@@ -587,6 +769,40 @@ mod tests {
     }
 
     #[test]
+    fn starts_combat_after_ready_disappears_even_without_a_detected_hud() {
+        let (mut run, costumes) = run();
+        let now = Instant::now();
+        let blank = GrayImage::new(1280, 720);
+        let ready = draw(&run, &[("equipping", 1126, 545)]);
+        let exit = draw(&run, &[("exit", 35, 31)]);
+        let mut read = |_: &RgbImage, _| Ok(Vec::new());
+        run.enter(Phase::Prepare, now, 45);
+        let later = now + Duration::from_secs(5);
+        assert!(matches!(
+            run.advance(&blank, &costumes, &mut read, later),
+            Ok(Action::Wait)
+        ));
+        assert!(matches!(
+            run.advance(&ready, &costumes, &mut read, later),
+            Ok(Action::Click(_))
+        ));
+        assert!(matches!(
+            run.advance(&blank, &costumes, &mut read, later + Duration::from_secs(3)),
+            Ok(Action::Wait)
+        ));
+        assert!(matches!(
+            run.advance(&blank, &costumes, &mut read, later + Duration::from_secs(4)),
+            Ok(Action::Progress(message)) if message.contains("准备按钮已消失")
+        ));
+        assert_eq!(run.phase, Phase::Fight);
+        assert!(matches!(
+            run.advance(&exit, &costumes, &mut read, later + Duration::from_secs(5)),
+            Ok(Action::Click(_))
+        ));
+        assert_eq!(run.phase, Phase::Settle);
+    }
+
+    #[test]
     fn holds_timed_combat_then_retreats_and_counts_each_battle_once() {
         let (mut run, _) = run();
         run.settings.timed_combat = true;
@@ -598,7 +814,7 @@ mod tests {
         run.enter(Phase::Prepare, now, 45);
         assert!(matches!(
             run.battle_step(&battle, &mut read, now, false),
-            Ok(Action::Wait)
+            Ok(Action::Progress(_))
         ));
         assert_eq!(run.phase, Phase::Fight);
         assert!(matches!(

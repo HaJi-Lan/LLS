@@ -14,6 +14,11 @@ const PREVIEW_MAX_HEIGHT: usize = 270;
 #[cfg(windows)]
 const GAME_CLIENT_SIZE: (i32, i32) = (1280, 720);
 
+#[cfg(windows)]
+fn near_game_client_size((width, height): (i32, i32)) -> bool {
+    width.abs_diff(GAME_CLIENT_SIZE.0) <= 2 && height.abs_diff(GAME_CLIENT_SIZE.1) <= 2
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DesktopWindowBackend;
 
@@ -76,6 +81,8 @@ impl TargetConnector for DesktopWindowBackend {
     fn connect(&self, id: &TargetId) -> Result<Box<dyn TargetSession>, ConnectionError> {
         let session = DesktopWindowSession::from_id(id)?;
         session.check_available()?;
+        #[cfg(windows)]
+        session.calibrate_client_size()?;
         Ok(Box::new(session))
     }
 }
@@ -103,11 +110,13 @@ impl DesktopWindowSession {
         use windows_sys::Win32::Foundation::RECT;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GetClientRect, GetWindowRect, IsIconic, IsZoomed, SetWindowPos, ShowWindow,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWNOACTIVATE,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_RESTORE, SW_SHOWNOACTIVATE,
         };
 
         let hwnd = self.hwnd;
-        if unsafe { IsIconic(hwnd) != 0 || IsZoomed(hwnd) != 0 } {
+        if unsafe { IsZoomed(hwnd) != 0 } {
+            unsafe { ShowWindow(hwnd, SW_RESTORE) };
+        } else if unsafe { IsIconic(hwnd) != 0 } {
             unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
         }
         let client_size = || {
@@ -159,7 +168,9 @@ impl DesktopWindowSession {
             }
         }
         let (width, height) = client_size()?;
-        if (width, height) == GAME_CLIENT_SIZE {
+        // Some windows round their client size, even after correcting the outer frame.
+        // Recognition uses 1280×720 and input uses the measured capture size.
+        if near_game_client_size((width, height)) {
             return Ok(());
         }
         Err(ConnectionError::new(format!(
@@ -175,7 +186,23 @@ impl TargetSession for DesktopWindowSession {
             pid: self.pid,
             hwnd: self.hwnd,
         };
-        capture_window(window, false).ok_or_else(|| ConnectionError::new("桌面端客户区截图失败"))
+        let capture = || {
+            capture_window(window, false)
+                .ok_or_else(|| ConnectionError::new("桌面端客户区截图失败"))
+        };
+        let mut frame = capture()?;
+        if !near_game_client_size((frame.width as i32, frame.height as i32)) {
+            self.calibrate_client_size()?;
+            frame = capture()?;
+        }
+        let size = (frame.width as i32, frame.height as i32);
+        if !near_game_client_size(size) {
+            return Err(ConnectionError::new(format!(
+                "桌面端截图尺寸为 {}×{}，校准后仍未接近 1280×720",
+                frame.width, frame.height
+            )));
+        }
+        Ok(frame)
     }
 
     #[cfg(windows)]
@@ -506,10 +533,27 @@ mod tests {
             pid: session.pid,
             hwnd,
         });
+        binding.unwrap();
+        unsafe {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            assert_ne!(
+                SetWindowPos(
+                    hwnd,
+                    0,
+                    0,
+                    0,
+                    640,
+                    400,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                ),
+                0
+            );
+        }
+        let recalibrated = session.screenshot().unwrap();
+        assert_eq!((recalibrated.width, recalibrated.height), (1280, 720));
         let mut client: RECT = unsafe { std::mem::zeroed() };
         let mut window: RECT = unsafe { std::mem::zeroed() };
         let (client_ok, window_ok, painted) = unsafe {
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             let client_ok = GetClientRect(hwnd, &mut client);
             let window_ok = GetWindowRect(hwnd, &mut window);
             let dc = GetDC(hwnd);
@@ -522,7 +566,6 @@ mod tests {
         };
         let result = session.screenshot();
         unsafe { DestroyWindow(hwnd) };
-        binding.unwrap();
         assert_ne!(client_ok, 0);
         assert_ne!(window_ok, 0);
         assert_ne!(painted, 0);

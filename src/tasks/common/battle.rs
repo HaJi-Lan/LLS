@@ -240,15 +240,18 @@ impl BattleControl {
                 return Some(point);
             }
         }
-        let point = self
-            .rules
-            .find(frame, "i_accept")
-            .or_else(|| self.rules.find(frame, "i_accept_default"))?;
+        let point = self.invite_button(frame)?;
         self.track_invite_confirmation(now);
         Some(point)
     }
 
-    pub(in crate::tasks) fn track_invite_confirmation(&mut self, now: Instant) {
+    pub(in crate::tasks) fn invite_button(&self, frame: &GrayImage) -> Option<Point> {
+        self.rules
+            .find(frame, "i_accept")
+            .or_else(|| self.rules.find(frame, "i_accept_default"))
+    }
+
+    fn track_invite_confirmation(&mut self, now: Instant) {
         self.member_confirm_until = Some(now + Duration::from_secs(8));
     }
 
@@ -321,8 +324,12 @@ impl BattleControl {
         let find = |key| self.rules.find(frame, key);
         find("disable_7days_diff_soul")
             .or_else(|| find("confirm_close_diff_soul"))
-            .or_else(|| find("prepare_highlight"))
+            .or_else(|| self.prepare_button(frame))
             .or(fallback)
+    }
+
+    pub(in crate::tasks) fn prepare_button(&self, frame: &GrayImage) -> Option<Point> {
+        self.rules.find(frame, "prepare_highlight")
     }
 
     pub(in crate::tasks) fn battle_hud(&self, frame: &GrayImage) -> bool {

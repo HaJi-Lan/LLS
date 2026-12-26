@@ -6,6 +6,7 @@ use super::{
     bondling::BondlingRun,
     common::battle::{settlement, BattleControl},
     common::invite::{BattleTaskSettings, Leader, RoomAction, TeamMode},
+    common::recognition::read_area,
     common::templates::Templates,
     exploration::{ExplorationRun, ExploreAction},
     goryou::{goryou_stage, TicketCheck},
@@ -66,6 +67,8 @@ pub struct SoulRun {
     courtyard_skin: String,
     reward_skin: String,
     battle: Battle,
+    unconfirmed_return_seen: bool,
+    next_reward_read: Instant,
     deadline: Instant,
     next_input: Instant,
     limit: u32,
@@ -232,6 +235,8 @@ impl SoulRun {
                 String::new()
             },
             battle: Battle::Ready,
+            unconfirmed_return_seen: false,
+            next_reward_read: Instant::now(),
             deadline: Instant::now() + Duration::from_secs(45),
             next_input: Instant::now(),
             limit,
@@ -267,6 +272,8 @@ impl SoulRun {
     pub fn recover(&mut self) {
         // A restart clears any in-flight battle; only confirmed settlements are counted.
         self.battle = Battle::Ready;
+        self.unconfirmed_return_seen = false;
+        self.next_reward_read = Instant::now();
         self.tickets = TicketCheck::default();
         self.outstanding_ticket = None;
         self.goryou_entry = false;
@@ -322,6 +329,7 @@ impl SoulRun {
         let mode = self.orochi.as_ref().map(|orochi| orochi.config.mode);
         let member = mode == Some(TeamMode::Member);
         let captain = mode == Some(TeamMode::Leader);
+        let grouped_orochi = matches!(self.dungeon, Dungeon::Orochi) && (member || captain);
         let waiting_for_team = self.battle == Battle::Ready
             && (member || (captain && self.leader.as_ref().is_some_and(Leader::active)));
         if now >= self.deadline && !waiting_for_team && self.stop_reason.is_none() {
@@ -371,6 +379,12 @@ impl SoulRun {
             &self.reward_skin,
             self.orochi.as_ref(),
         ) {
+            if grouped_orochi && matches!(self.battle, Battle::InProgress { .. }) {
+                if let Some((claim, result)) = self.read_reward_button(frame, now, &mut read)? {
+                    self.enter_battle(outcome.or(result));
+                    return Ok(self.click(claim, Duration::from_millis(900)));
+                }
+            }
             if let Some(capture) = self.bondling.as_ref().filter(|run| run.is_capture()) {
                 outcome = capture.capture_result().or(outcome);
             }
@@ -435,28 +449,42 @@ impl SoulRun {
         if let Battle::InProgress { counted, outcome } = self.battle {
             let mut returned =
                 at_dungeon || ((member || captain) && (courtyard || find("explore").is_some()));
+            if grouped_orochi {
+                if let Some((claim, result)) = self.read_reward_button(frame, now, &mut read)? {
+                    self.enter_battle(outcome.or(result));
+                    return Ok(self.click(claim, Duration::from_millis(900)));
+                }
+            }
             if let Some(room) = self.leader.as_ref().filter(|_| captain || member) {
                 let finished = self.cycle_ends
                     || time_up
                     || self.phase_completed + u32::from(counted) >= self.limit;
-                if outcome.is_some() && captain {
+                if captain
+                    && (outcome.is_some() || (grouped_orochi && room.has_rematch_options(frame)))
+                {
                     if let Some(point) = room.rematch(frame, finished) {
+                        self.unconfirmed_return_seen = false;
                         return Ok(self.click(point, Duration::from_secs(1)));
                     }
                 }
-                if outcome.is_some() && member && !finished && !in_room {
-                    if let Some(point) =
-                        self.orochi
-                            .as_mut()
-                            .unwrap()
-                            .accept_invite(frame, room.templates(), now)
-                    {
-                        self.record_settlement(counted, outcome.unwrap_or_default(), now);
-                        self.orochi.as_mut().unwrap().track_invite_confirmation(now);
-                        return Ok(self.click(point, Duration::from_secs(1)));
-                    }
+                if member && !finished && !in_room && (outcome.is_some() || grouped_orochi) {
+                    returned |= self
+                        .orochi
+                        .as_ref()
+                        .is_some_and(|control| control.invite_button(frame).is_some());
                 }
                 returned |= in_room || room.on_team_page(frame);
+            }
+            if grouped_orochi && outcome.is_none() {
+                let confirmed_return = returned && self.unconfirmed_return_seen;
+                self.unconfirmed_return_seen = returned;
+                if confirmed_return {
+                    self.reset_after_battle(now);
+                    return Ok(Action::Progress(
+                        "组队八岐大蛇 · 已离开战斗，结算未确认，本场未计数，继续组队".into(),
+                    ));
+                }
+                return Ok(Action::Wait);
             }
             if returned {
                 let outcome = outcome.ok_or("已返回副本页面，但未识别到本场战斗结算")?;
@@ -906,7 +934,34 @@ impl SoulRun {
         }))
     }
 
+    fn read_reward_button(
+        &mut self,
+        frame: &GrayImage,
+        now: Instant,
+        read: &mut super::common::invite::ReadText<'_>,
+    ) -> Result<Option<(Point, Option<bool>)>, String> {
+        if now < self.next_reward_read {
+            return Ok(None);
+        }
+        self.next_reward_read = now + Duration::from_secs(1);
+        let lines = read_area(frame, [180, 80, 920, 620], read)?;
+        let matches = |line: &TextLine, expected: &str| {
+            line.text
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .eq(expected.chars())
+        };
+        Ok(lines
+            .iter()
+            .find(|line| matches(line, "领取奖励"))
+            .map(|button| {
+                let completed = lines.iter().any(|line| matches(line, "挑战完成"));
+                (button.center, completed.then_some(true))
+            }))
+    }
+
     fn enter_battle(&mut self, result: Option<bool>) {
+        self.unconfirmed_return_seen = false;
         let (counted, outcome) = match self.battle {
             Battle::InProgress { counted, outcome } => (counted, result.or(outcome)),
             previous => {
@@ -935,15 +990,7 @@ impl SoulRun {
     }
 
     fn record_settlement(&mut self, counted: bool, outcome: bool, now: Instant) -> String {
-        self.battle = Battle::Ready;
-        self.deadline = now + Duration::from_secs(45);
-        if let Some(room) = &mut self.leader {
-            room.reset(true);
-        }
-        if let Some(orochi) = &mut self.orochi {
-            orochi.reset_battle();
-            orochi.member_wait(now);
-        }
+        self.reset_after_battle(now);
         if counted {
             self.completed += 1;
             self.phase_completed += 1;
@@ -958,6 +1005,20 @@ impl SoulRun {
             }
         } else {
             "已处理上次战斗的结算".into()
+        }
+    }
+
+    fn reset_after_battle(&mut self, now: Instant) {
+        self.battle = Battle::Ready;
+        self.unconfirmed_return_seen = false;
+        self.next_reward_read = now;
+        self.deadline = now + Duration::from_secs(45);
+        if let Some(room) = &mut self.leader {
+            room.reset(true);
+        }
+        if let Some(orochi) = &mut self.orochi {
+            orochi.reset_battle();
+            orochi.member_wait(now);
         }
     }
 
@@ -1372,11 +1433,25 @@ mod tests {
             imageops::replace(&mut room, &template, x, y);
         }
         let reward = draw(&run, &[("reward", 547, 518)]);
+        let hud = draw(&run, &[("battle_info", 297, 16)]);
         let dungeon = draw(&run, &[("orochi_check_10", 929, 123)]);
         let mut step = |frame| {
             run.next_input = Instant::now();
-            run.step(frame, &costumes, |_, _| unreachable!()).unwrap()
+            run.step(frame, &costumes, |_, _| Ok(Vec::new())).unwrap()
         };
+        assert!(matches!(step(&room), Action::Wait));
+        assert!(matches!(
+            step(&room),
+            Action::Click(Point { x: 1219, y: 639 })
+        ));
+        assert!(matches!(step(&hud), Action::Wait));
+        assert!(matches!(step(&room), Action::Wait));
+        assert!(matches!(step(&hud), Action::Wait));
+        assert!(matches!(step(&room), Action::Wait));
+        assert!(matches!(
+            step(&room),
+            Action::Progress(message) if message.contains("本场未计数")
+        ));
         assert!(matches!(step(&room), Action::Wait));
         assert!(matches!(
             step(&room),
@@ -1411,6 +1486,45 @@ mod tests {
     }
 
     #[test]
+    fn orochi_claims_the_text_reward_before_counting_the_return() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let settings = BattleTaskSettings {
+            mode: TeamMode::Member,
+            ..Default::default()
+        };
+        let mut run = SoulRun::new("soul_run", SougenbiStage::default(), 2, &config, &settings)
+            .unwrap()
+            .unwrap();
+        run.battle = Battle::Starting;
+        run.enter_battle(None);
+        let dungeon = draw(&run, &[("orochi_check_10", 929, 123)]);
+        let action = run.step(&dungeon, &costumes, |_, mode| {
+            assert!(matches!(mode, ReadMode::DetectLines));
+            Ok(vec![
+                TextLine {
+                    text: "挑战完成".into(),
+                    center: Point { x: 440, y: 40 },
+                },
+                TextLine {
+                    text: "领取 奖励".into(),
+                    center: Point { x: 600, y: 500 },
+                },
+            ])
+        });
+        assert!(matches!(
+            action,
+            Ok(Action::Click(Point { x: 780, y: 580 }))
+        ));
+        assert_eq!((run.completed, run.wins), (0, 0));
+        run.next_input = Instant::now();
+        assert!(matches!(
+            run.step(&dungeon, &costumes, |_, _| Ok(Vec::new())),
+            Ok(Action::Progress(message)) if message.contains("已结算 1/2 场，胜利 1 场")
+        ));
+    }
+
+    #[test]
     fn orochi_member_accepts_the_invite_and_counts_a_fast_fight() {
         let config = GlobalConfig::default();
         let costumes = CostumeDetector::new(&config).unwrap();
@@ -1418,7 +1532,7 @@ mod tests {
             mode: TeamMode::Member,
             ..Default::default()
         };
-        let mut run = SoulRun::new("soul_run", SougenbiStage::default(), 1, &config, &orochi)
+        let mut run = SoulRun::new("soul_run", SougenbiStage::default(), 2, &config, &orochi)
             .unwrap()
             .unwrap();
         let root =
@@ -1434,16 +1548,36 @@ mod tests {
             .into_luma8();
         imageops::replace(&mut room, &sprite, 92, 17);
         let reward = draw(&run, &[("reward", 547, 518)]);
+        let hud = draw(&run, &[("battle_info", 297, 16)]);
         let mut step = |frame| {
             run.next_input = Instant::now();
-            run.step(frame, &costumes, |_, _| unreachable!()).unwrap()
+            run.step(frame, &costumes, |_, _| Ok(Vec::new())).unwrap()
         };
         assert!(matches!(
             step(&invite),
             Action::Click(Point { x: 144, y: 261 })
         ));
         assert!(matches!(step(&room), Action::Wait));
+        assert!(matches!(step(&hud), Action::Wait));
+        assert!(matches!(step(&invite), Action::Wait));
+        assert!(matches!(
+            step(&invite),
+            Action::Progress(message) if message.contains("本场未计数")
+        ));
+        assert!(matches!(
+            step(&invite),
+            Action::Click(Point { x: 144, y: 261 })
+        ));
         assert!(matches!(step(&reward), Action::Click(_)));
-        assert!(matches!(step(&room), Action::Progress(message) if message.contains("1/1")));
+        assert!(matches!(
+            step(&invite),
+            Action::Progress(message) if message.contains("1/2")
+        ));
+        assert!(matches!(
+            step(&invite),
+            Action::Click(Point { x: 144, y: 261 })
+        ));
+        assert!(matches!(step(&reward), Action::Click(_)));
+        assert!(matches!(step(&room), Action::Progress(message) if message.contains("2/2")));
     }
 }

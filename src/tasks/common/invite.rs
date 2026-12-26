@@ -309,6 +309,11 @@ impl Leader {
         }
     }
 
+    pub(in crate::tasks) fn has_rematch_options(&self, frame: &GrayImage) -> bool {
+        self.templates.find(frame, "ui_check").is_some()
+            || self.templates.find(frame, "ui_uncheck").is_some()
+    }
+
     pub(in crate::tasks) fn active(&self) -> bool {
         self.room_deadline.is_some() || self.leave_deadline.is_some()
     }

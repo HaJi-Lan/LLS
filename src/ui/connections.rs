@@ -114,6 +114,7 @@ pub fn show(
                     let source = texture.size_vec2();
                     let scale = (ui.available_width() / source.x).min(138.0 / source.y);
                     ui.add(egui::Image::new((texture.id(), source * scale)).rounding(8.0));
+                    ui.weak("窗口缩略预览 · 任务识别 1280×720");
                 }
                 if let Some(owner) = owner.filter(|_| owned_by_other) {
                     ui.label(

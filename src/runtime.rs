@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::connections::TargetSession;
+use crate::connections::{TargetId, TargetSession};
+use crate::logs::screenshots::ErrorScreenshots;
 use crate::profiles::TaskProfile;
 use crate::tasks::{
     abyss::AbyssRun, climb::ClimbRun, common::Action, soul::SoulRun, TaskDefinition,
@@ -44,6 +45,7 @@ pub enum StopError {
 
 struct Worker {
     cancellation: Arc<AtomicBool>,
+    target_lost: Arc<AtomicBool>,
     events: Receiver<RunEventKind>,
     terminal: Option<RunEventKind>,
     handle: JoinHandle<()>,
@@ -69,6 +71,8 @@ impl RunRegistry {
         let (sender, events) = mpsc::channel();
         let cancellation = Arc::new(AtomicBool::new(false));
         let worker_cancellation = Arc::clone(&cancellation);
+        let target_lost = Arc::new(AtomicBool::new(false));
+        let worker_target_lost = Arc::clone(&target_lost);
         let profile_id = profile.id;
         let task_name = task.name;
         let handle = thread::spawn(move || {
@@ -78,6 +82,7 @@ impl RunRegistry {
                 session,
                 config,
                 worker_cancellation,
+                worker_target_lost,
                 sender,
             );
         });
@@ -86,6 +91,7 @@ impl RunRegistry {
             profile_id,
             Worker {
                 cancellation,
+                target_lost,
                 events,
                 terminal: None,
                 handle,
@@ -106,6 +112,7 @@ impl RunRegistry {
 
     pub fn target_lost(&mut self, profile_id: u64, reason: String) {
         if let Some(worker) = self.workers.get_mut(&profile_id) {
+            worker.target_lost.store(true, Ordering::Release);
             worker.cancellation.store(true, Ordering::Release);
             worker.terminal = Some(RunEventKind::Failed(reason));
         }
@@ -192,19 +199,33 @@ fn execute_task(
     mut session: Box<dyn TargetSession>,
     config: GlobalConfig,
     cancellation: Arc<AtomicBool>,
+    target_lost: Arc<AtomicBool>,
     events: Sender<RunEventKind>,
 ) {
-    if let Err(error) = monitor(
+    let mut screenshots = ErrorScreenshots::default();
+    let result = monitor(
         &profile,
         &task_name,
         session.as_mut(),
         config,
         &cancellation,
         &events,
-    ) {
-        if !cancellation.load(Ordering::Acquire) {
-            let _ = events.send(RunEventKind::Failed(error));
+        &mut screenshots,
+    );
+    if result.is_err() && !cancellation.load(Ordering::Acquire) {
+        wait_for_next_frame(Duration::from_millis(500), &cancellation);
+    }
+    if target_lost.load(Ordering::Acquire) {
+        let _ = events.send(RunEventKind::Warning(
+            screenshots.save(profile.id, session.screenshot()),
+        ));
+    } else if let Err(error) = result {
+        if cancellation.load(Ordering::Acquire) {
+            return;
         }
+        let after = session.screenshot();
+        let diagnostics = screenshots.save(profile.id, after);
+        let _ = events.send(RunEventKind::Failed(format!("{error} · {diagnostics}")));
     }
 }
 
@@ -221,6 +242,7 @@ fn monitor(
     config: GlobalConfig,
     cancellation: &AtomicBool,
     events: &Sender<RunEventKind>,
+    screenshots: &mut ErrorScreenshots,
 ) -> Result<(), String> {
     let cancelled = || cancellation.load(Ordering::Acquire);
     let log = |text| {
@@ -233,7 +255,15 @@ fn monitor(
         return Ok(());
     }
     session.check_available().map_err(|error| error.message)?;
-    log(format!("{} · {task_name} · 正在启动画面监测", profile.name));
+    let source = match profile.target.as_ref() {
+        Some(TargetId::DesktopWindow { .. }) => "桌面端 BitBlt",
+        Some(TargetId::AdbSerial(_)) => "MuMu nemu_ipc",
+        None => "游戏窗口",
+    };
+    log(format!(
+        "{} · {task_name} · 正在启动画面监测 · {source}",
+        profile.name
+    ));
     if profile.task_id == "abyss" {
         if let Some(message) = crate::tasks::abyss::AbyssSettings::day_notice() {
             let _ = events.send(RunEventKind::Finished(message));
@@ -270,7 +300,9 @@ fn monitor(
     let mut last_restart = None;
     let mut reported_size = None;
     while !cancelled() {
-        let frame = session.screenshot().map_err(|error| error.message)?;
+        let frame = screenshots
+            .capture(session)
+            .map_err(|error| error.message)?;
         if cancelled() {
             break;
         }
@@ -325,7 +357,9 @@ fn monitor(
                 if let Some(point) = emergency::cache_confirm_button(&gray) {
                     if emergency::is_cache_prompt(&ocr_text(&mut ocr, &frame)?) {
                         // OCR takes time. Recheck the button in a fresh frame before clicking.
-                        let current = session.screenshot().map_err(|error| error.message)?;
+                        let current = screenshots
+                            .capture(session)
+                            .map_err(|error| error.message)?;
                         let button = vision::normalize(&current)
                             .as_ref()
                             .filter(|current| vision::same_dialog(&gray, current))
@@ -357,8 +391,11 @@ fn monitor(
         if reported_size != Some((frame.width, frame.height)) {
             let count = ocr_text(&mut ocr, &frame)?.len();
             log(format!(
-                "截图 {}×{}，PP-OCRv6 识别到 {count} 行文字",
-                frame.width, frame.height
+                "{source} · 原始采集 {}×{} · 任务识别 {}×{} · PP-OCRv6 识别到 {count} 行文字",
+                frame.width,
+                frame.height,
+                gray.width(),
+                gray.height()
             ));
             reported_size = Some((frame.width, frame.height));
         }
@@ -589,17 +626,10 @@ mod tests {
         registry
             .start(profile(1), task(), session(false), GlobalConfig::default())
             .unwrap();
-        let mut events = Vec::new();
-        for _ in 0..100 {
-            events.extend(registry.poll());
-            if !registry.is_running(1) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-
+        let events = wait_for_profile(&mut registry, 1);
         assert!(events.iter().any(|event| {
-            event.profile_id == 1 && event.kind == RunEventKind::Failed("target offline".into())
+            event.profile_id == 1
+                && matches!(&event.kind, RunEventKind::Failed(message) if message.starts_with("target offline"))
         }));
         assert!(!registry.is_running(1));
     }
