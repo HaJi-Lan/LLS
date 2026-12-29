@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     common::invite::{BattleTaskSettings, ReadText},
-    common::recognition::{counter_text, lock_toggle},
+    common::recognition::{counter_text, lock_toggle, number},
     common::templates::Templates,
     common::Action,
 };
@@ -25,6 +25,17 @@ const SLOTS: [[u32; 4]; 9] = [
 const RETREAT_LIMIT: u8 = 4;
 const MEDALS: [&str; 6] = [
     "medal_0", "medal_1", "medal_2", "medal_3", "medal_4", "medal_5",
+];
+const FROG_NUMBERS: [[u32; 4]; 9] = [
+    [158, 168, 42, 33],
+    [491, 170, 34, 32],
+    [824, 170, 34, 32],
+    [158, 303, 38, 35],
+    [489, 304, 35, 35],
+    [824, 305, 35, 33],
+    [160, 439, 31, 33],
+    [494, 441, 31, 31],
+    [825, 440, 33, 33],
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +100,7 @@ pub(super) struct RaidRun {
     settings: RaidSettings,
     order: Vec<u8>,
     slot: Option<usize>,
+    frog_slot: Option<usize>,
     retreats: u8,
     retreating: bool,
     requested_exit: bool,
@@ -117,6 +129,7 @@ impl RaidRun {
             settings,
             order,
             slot: None,
+            frog_slot: None,
             retreats: 0,
             retreating: false,
             requested_exit: false,
@@ -133,6 +146,7 @@ impl RaidRun {
 
     pub(super) fn reset_round(&mut self) {
         self.slot = None;
+        self.frog_slot = None;
         self.retreating = false;
         self.requested_exit = false;
         self.confirmed_exit = 0;
@@ -311,7 +325,7 @@ impl RaidRun {
         if let Some(point) = lock_toggle(
             rules,
             frame,
-            self.settings.common.battle.lock_team,
+            self.settings.common.battle.lock_team && self.frog_slot.is_none(),
             "lock",
             "unlock",
         )
@@ -401,12 +415,14 @@ impl RaidRun {
                 {
                     continue;
                 }
-                if rules.find_in(frame, key, area).is_some()
-                    || (frog
-                        && medal == 5
+                if rules.find_in(frame, key, area).is_some() {
+                    if frog
+                        && medal >= 4
                         && slot >= 6
-                        && rules.find_in(frame, "medal_5_frog", area).is_some())
-                {
+                        && number(frame, FROG_NUMBERS[slot], false, read)? == Some(20)
+                    {
+                        self.frog_slot = Some(slot);
+                    }
                     self.slot = Some(slot);
                     return input(Action::Click(center(area)));
                 }

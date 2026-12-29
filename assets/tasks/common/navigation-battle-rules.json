@@ -758,6 +758,171 @@
     "threshold": 0.8,
     "masked": false
   },
+  "exit_1": {
+    "path": "common/Component/CostumeBattle/battle1/battle1_exit_1.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_2": {
+    "path": "common/Component/CostumeBattle/battle2/battle2_exit_2.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_3": {
+    "path": "common/Component/CostumeBattle/battle3/battle3_exit_3.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_4": {
+    "path": "common/Component/CostumeBattle/battle4/battle4_exit_4.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_5": {
+    "path": "common/Component/CostumeBattle/battle5/battle5_exit_5.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_6": {
+    "path": "common/Component/CostumeBattle/battle6/battle6_exit_6.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_7": {
+    "path": "common/Component/CostumeBattle/battle7/battle7_exit_7.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_8": {
+    "path": "common/Component/CostumeBattle/battle8/battle8_exit_8.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_9": {
+    "path": "common/Component/CostumeBattle/battle9/battle9_exit_9.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_10": {
+    "path": "common/Component/CostumeBattle/battle10/battle10_exit_10.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_11": {
+    "path": "common/Component/CostumeBattle/battle11/battle11_exit_11.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_12": {
+    "path": "common/Component/CostumeBattle/battle12/battle12_exit_12.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_13": {
+    "path": "common/Component/CostumeBattle/battle13/battle13_exit_13.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_14": {
+    "path": "common/Component/CostumeBattle/battle14/battle14_exit_14.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
+  "exit_15": {
+    "path": "common/Component/CostumeBattle/battle15/battle15_exit_15.png",
+    "search": [
+      0,
+      0,
+      92,
+      86
+    ],
+    "threshold": 0.8,
+    "masked": false
+  },
   "back_circle": {
     "path": "common/GlobalGame/ui/ui_ui_back_circle.png",
     "search": [

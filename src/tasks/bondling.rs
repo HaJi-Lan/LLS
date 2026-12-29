@@ -29,6 +29,8 @@ pub struct BondlingSettings {
     pub target: u8,
     pub plate: u8,
     pub handoff: u8,
+    pub handoff_battles: Option<u32>,
+    pub max_battles: Option<u32>,
     pub buy: bool,
     pub search: bool,
     pub check_memory: bool,
@@ -38,13 +40,15 @@ pub struct BondlingSettings {
 impl Default for BondlingSettings {
     fn default() -> Self {
         let mut common = BattleTaskSettings::default();
-        common.dungeon.limit_time = true;
+        common.dungeon.limit_count = false;
         common.invite.count = InviteCount::One;
         Self {
             common,
             target: 0,
             plate: 0,
             handoff: 0,
+            handoff_battles: None,
+            max_battles: None,
             buy: false,
             search: false,
             check_memory: true,
@@ -55,7 +59,6 @@ impl Default for BondlingSettings {
 
 pub(super) struct BondlingRun {
     settings: BondlingSettings,
-    limit: u32,
     swapped: bool,
     checked_memory: bool,
     selected_area: bool,
@@ -70,11 +73,10 @@ pub(super) struct BondlingRun {
 }
 
 impl BondlingRun {
-    pub(super) fn new(settings: BondlingSettings, limit: u32) -> Self {
+    pub(super) fn new(settings: BondlingSettings) -> Self {
         let checked_memory = !settings.check_memory;
         Self {
             settings,
-            limit,
             checked_memory,
             swapped: false,
             selected_area: false,
@@ -97,20 +99,27 @@ impl BondlingRun {
             _ => self.settings.common.mode,
         };
         control.dungeon.layer = 0;
+        control.dungeon.limit_time = false;
+        control.dungeon.limit_count = false;
     }
 
     pub(super) fn phase_limit(&self) -> u32 {
+        if self.settings.handoff == 0 {
+            return self.settings.max_battles.unwrap_or(u32::MAX);
+        }
         let handoff_member = matches!(
             (self.settings.handoff, self.swapped),
             (1, true) | (2, false)
         );
-        if !self.settings.common.dungeon.limit_count || handoff_member {
+        if handoff_member {
             u32::MAX
-        } else if self.settings.handoff == 0 {
-            self.limit
         } else {
-            self.limit / 2
+            self.settings.handoff_battles.unwrap_or(5)
         }
+    }
+
+    pub(super) fn has_handoff(&self) -> bool {
+        self.settings.handoff != 0
     }
 
     pub(super) fn handoff(&mut self, reason: Option<&str>) -> bool {
@@ -193,7 +202,11 @@ impl BondlingRun {
         read: &mut ReadText<'_>,
     ) -> Result<Option<Action>, String> {
         let find = |key| rules.find(frame, key);
-        let click = |point: Option<Point>| Some(point.map_or(Action::Wait, Action::Click));
+        let click = |point: Option<Point>, message: &str| {
+            Some(point.map_or(Action::Wait, |point| {
+                Action::ClickWithProgress(point, message.into())
+            }))
+        };
         if !self.checked_memory {
             if find("mall_bondlings_on").is_some() {
                 if let Some(value) = number(frame, [1137, 12, 125, 33], true, read)? {
@@ -205,38 +218,41 @@ impl BondlingRun {
                             self.settings.memory_limit
                         ))));
                     }
-                    return Ok(click(find("back")));
+                    return Ok(click(find("back"), &format!("查到契忆 {value}，返回")));
                 }
                 self.count_unreadable()?;
                 return Ok(Some(Action::Wait));
             }
             if find("mall_sccales_check").is_some() {
-                return Ok(click(find("mall_bondlings_sure")));
+                return Ok(click(find("mall_bondlings_sure"), "打开契灵商店"));
             }
             if find("check_mall").is_some() || find("check_mall_recommend").is_some() {
-                return Ok(click(find("mall_sccales")));
+                return Ok(click(find("mall_sccales"), "进入商店兑换页"));
             }
             if courtyard {
-                return Ok(click(find("main_goto_mall")));
+                return Ok(click(find("main_goto_mall"), "从庭院进入商店，检查契忆"));
             }
-            return Ok(click(find("back")));
+            return Ok(click(find("back"), "返回，准备检查契忆"));
         }
         if find("check_mall").is_some()
             || find("mall_sccales_check").is_some()
             || find("mall_bondlings_on").is_some()
         {
-            return Ok(click(find("back")));
+            return Ok(click(find("back"), "退出商店"));
         }
         if member {
             return Ok(None);
         }
         if find("check_area").is_some() {
             self.selected_area = true;
-            return Ok(Some(Action::Click(if self.settings.target < 4 {
-                Point { x: 682, y: 382 }
-            } else {
-                Point { x: 749, y: 156 }
-            })));
+            return Ok(click(
+                Some(if self.settings.target < 4 {
+                    Point { x: 682, y: 382 }
+                } else {
+                    Point { x: 749, y: 156 }
+                }),
+                "选择契灵地域",
+            ));
         }
         if let Some(confirm) = find("caption_ensure") {
             let (selected, unselected) = match self.settings.plate {
@@ -247,7 +263,7 @@ impl BondlingRun {
             let mut toggle = find("c_auto_false").or_else(|| find("c_minimal_mode_disable"));
             if find(selected).is_none() {
                 toggle = toggle.or_else(|| find(unselected));
-                return Ok(click(toggle));
+                return Ok(click(toggle, "调整结契选项"));
             }
             toggle = toggle.or_else(|| match self.settings.plate {
                 1 => find("c_continuous_disable").or_else(|| find("c_first_disable")),
@@ -255,12 +271,17 @@ impl BondlingRun {
                 _ => None,
             });
             self.setting_ready = toggle.is_none();
-            return Ok(click(toggle.or(Some(confirm))));
+            let message = if self.setting_ready {
+                "确认结契设置"
+            } else {
+                "调整结契选项"
+            };
+            return Ok(click(toggle.or(Some(confirm)), message));
         }
         if find("ball_fire").is_some() {
             self.ball_clicks = 0;
             if self.is_capture() && !self.setting_ready {
-                return Ok(click(find("click_caption")));
+                return Ok(click(find("click_caption"), "打开结契设置"));
             }
             return Ok(None);
         }
@@ -271,11 +292,12 @@ impl BondlingRun {
                     Some(_) => {
                         self.buying += 1;
                         self.ball_clicks = 0;
-                        return Ok(click(if self.buying < 4 {
-                            find("buy_plus").or(Some(confirm))
-                        } else {
-                            Some(confirm)
-                        }));
+                        if self.buying < 4 {
+                            if let Some(plus) = find("buy_plus") {
+                                return Ok(click(Some(plus), "增加鸣契石使用数量"));
+                            }
+                        }
+                        return Ok(click(Some(confirm), "确认使用鸣契石"));
                     }
                     None => {
                         self.count_unreadable()?;
@@ -284,20 +306,20 @@ impl BondlingRun {
                 }
             }
             self.ball_clicks = 3;
-            return Ok(click(find("stone_close")));
+            return Ok(click(find("stone_close"), "关闭鸣契石弹窗"));
         }
         if self.buying > 0 {
             if let Some(point) =
                 find("ui_confirm_samll").or_else(|| rules.find(frame, "instance_confirm"))
             {
-                return Ok(click(Some(point)));
+                return Ok(click(Some(point), "确认鸣契石后续提示"));
             }
         }
         if find("bf_store").is_none() {
             return Ok(None);
         }
         if !self.selected_area {
-            return Ok(click(find("ball_area")));
+            return Ok(click(find("ball_area"), "打开契灵地域选择"));
         }
         if !self.is_capture() {
             return Ok(None);
@@ -320,7 +342,7 @@ impl BondlingRun {
             Point { x: 955, y: 522 },
         ][usize::from(self.settings.target) % 4];
         self.ball_clicks += 1;
-        Ok(click(Some(point)))
+        Ok(click(Some(point), "选择目标契灵"))
     }
 
     fn count_unreadable(&mut self) -> Result<(), String> {
@@ -386,7 +408,7 @@ mod tests {
             ..BondlingSettings::default()
         };
         let mut control = settings.common.clone();
-        let mut run = BondlingRun::new(settings, 11);
+        let mut run = BondlingRun::new(settings);
         run.configure(&mut control);
         assert_eq!(control.mode, TeamMode::Member);
         assert_eq!(run.phase_limit(), u32::MAX);

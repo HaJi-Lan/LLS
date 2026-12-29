@@ -22,6 +22,34 @@ pub struct TaskProfile {
     pub orochi: BattleTaskSettings,
     #[serde(default)]
     pub instances: crate::tasks::instances::InstanceSettings,
+    #[serde(default)]
+    pub scheduled_runs: Vec<ScheduledRun>,
+    #[serde(default)]
+    pub schedule: ScheduleSettings,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScheduleSettings {
+    pub enabled: bool,
+    pub success_interval_minutes: u32,
+    pub failure_interval_minutes: u32,
+}
+
+impl Default for ScheduleSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            success_interval_minutes: 1_440,
+            failure_interval_minutes: 1_440,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledRun {
+    pub task_id: String,
+    pub run_at_unix_seconds: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -77,7 +105,13 @@ impl Default for ProfileStore {
 impl ProfileStore {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, ProfileError> {
         match fs::read(path) {
-            Ok(data) => Ok(serde_json::from_slice(&data)?),
+            Ok(data) => {
+                let mut store: Self = serde_json::from_slice(&data)?;
+                for profile in &mut store.profiles {
+                    profile.instances.migrate_repeat_count(profile.repeat_count);
+                }
+                Ok(store)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error.into()),
         }
@@ -123,6 +157,8 @@ impl ProfileStore {
     pub fn create(&mut self, name: String, task_id: String, repeat_count: u32) -> u64 {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
+        let mut instances = crate::tasks::instances::InstanceSettings::default();
+        instances.migrate_repeat_count(10);
         self.profiles.push(TaskProfile {
             id,
             name,
@@ -131,9 +167,49 @@ impl ProfileStore {
             target: None,
             sougenbi_stage: SougenbiStage::default(),
             orochi: BattleTaskSettings::default(),
-            instances: Default::default(),
+            instances,
+            scheduled_runs: Vec::new(),
+            schedule: ScheduleSettings::default(),
         });
         id
+    }
+
+    pub fn schedule(&mut self, profile_id: u64, task_id: String, run_at_unix_seconds: u64) -> bool {
+        let Some(profile) = self.get_mut(profile_id) else {
+            return false;
+        };
+        profile.scheduled_runs.retain(|run| run.task_id != task_id);
+        profile.scheduled_runs.push(ScheduledRun {
+            task_id,
+            run_at_unix_seconds,
+        });
+        profile
+            .scheduled_runs
+            .sort_by_key(|run| run.run_at_unix_seconds);
+        true
+    }
+
+    pub fn due_runs(&self, now_unix_seconds: u64) -> Vec<(u64, ScheduledRun)> {
+        self.profiles
+            .iter()
+            .flat_map(|profile| {
+                profile
+                    .scheduled_runs
+                    .iter()
+                    .filter(move |run| run.run_at_unix_seconds <= now_unix_seconds)
+                    .cloned()
+                    .map(move |run| (profile.id, run))
+            })
+            .collect()
+    }
+
+    pub fn remove_scheduled_run(&mut self, profile_id: u64, task_id: &str) -> bool {
+        let Some(profile) = self.get_mut(profile_id) else {
+            return false;
+        };
+        let previous_len = profile.scheduled_runs.len();
+        profile.scheduled_runs.retain(|run| run.task_id != task_id);
+        profile.scheduled_runs.len() != previous_len
     }
 
     pub fn rename(&mut self, id: u64, name: String) -> Result<(), ProfileError> {
@@ -198,6 +274,9 @@ mod tests {
         let mut store = ProfileStore::default();
         let id = store.create("御魂日常".into(), "soul_run".into(), 10);
         store.profiles[0].target = Some(TargetId::AdbSerial("127.0.0.1:16384".into()));
+        store.profiles[0].schedule.enabled = true;
+        store.profiles[0].schedule.success_interval_minutes = 720;
+        store.schedule(id, "exploration".into(), 1_800_000_000);
         store.profiles[0].orochi.mode = crate::tasks::common::invite::TeamMode::Leader;
         store.profiles[0].orochi.dungeon.layer = 11;
         store.profiles[0].orochi.invite.friend_1 = "队友甲".into();
@@ -206,6 +285,11 @@ mod tests {
         let mut legacy: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let profile = &mut legacy["profiles"][0];
+        profile["instances"]["sougenbi"]
+            .as_object_mut()
+            .unwrap()
+            .remove("max_battles");
+        profile["instances"]["bondling"]["common"]["dungeon"]["limit_time"] = true.into();
         let preset = serde_json::json!({"by_index": {"group": 2, "team": 3}});
         profile["orochi"]["souls"] = preset.clone();
         profile["orochi"]["battle"]["preset"] = true.into();
@@ -224,6 +308,11 @@ mod tests {
         assert_eq!(loaded.profiles()[0].repeat_count, 10);
         assert_eq!(loaded.profiles()[0].id, id);
         assert_eq!(loaded.profiles()[0].orochi, store.profiles[0].orochi);
+        assert_eq!(loaded.profiles()[0].schedule, store.profiles[0].schedule);
+        assert_eq!(
+            loaded.profiles()[0].scheduled_runs,
+            store.profiles[0].scheduled_runs
+        );
         assert_eq!(
             loaded.profiles()[0].target,
             Some(TargetId::AdbSerial("127.0.0.1:16384".into()))
@@ -242,6 +331,8 @@ mod tests {
             crate::tasks::common::invite::TeamMode::Solo
         );
         assert_eq!(profile.orochi.invite.wait_seconds, 120);
+        assert!(!profile.schedule.enabled);
+        assert!(profile.scheduled_runs.is_empty());
     }
 
     #[test]
@@ -275,5 +366,20 @@ mod tests {
         let loaded = ProfileStore::load(&path).unwrap();
         assert_eq!(loaded.profiles().len(), 2);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn scheduled_runs_replace_by_task_and_return_only_due_entries() {
+        let mut store = ProfileStore::default();
+        let id = store.create("配置 A".into(), "scrolls".into(), 10);
+        store.schedule(id, "scrolls".into(), 200);
+        store.schedule(id, "exploration".into(), 300);
+        store.schedule(id, "scrolls".into(), 250);
+
+        assert_eq!(store.due_runs(249), Vec::new());
+        assert_eq!(store.due_runs(250).len(), 1);
+        assert_eq!(store.due_runs(300).len(), 2);
+        assert!(store.remove_scheduled_run(id, "scrolls"));
+        assert_eq!(store.due_runs(300).len(), 1);
     }
 }

@@ -1,6 +1,7 @@
 use eframe::egui;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::profiles::TaskProfile;
+use crate::profiles::{ScheduleSettings, TaskProfile};
 use crate::tasks::abyss::{AbyssSettings, AREAS, ORDERS};
 use crate::tasks::bondling::{BONDLINGS, PLATES};
 use crate::tasks::climb::ClimbSettings;
@@ -23,6 +24,7 @@ pub enum ProfileAction {
     Delete(u64),
     Start(u64),
     Stop(u64),
+    CancelSchedule(u64, String),
     Update {
         profile_id: u64,
         task_id: String,
@@ -30,6 +32,7 @@ pub enum ProfileAction {
         sougenbi_stage: SougenbiStage,
         orochi: Box<BattleTaskSettings>,
         instances: Box<InstanceSettings>,
+        schedule: ScheduleSettings,
     },
 }
 
@@ -45,6 +48,7 @@ pub fn settings(
     let mut sougenbi_stage = profile.sougenbi_stage;
     let mut orochi = profile.orochi.clone();
     let mut instances = profile.instances.clone();
+    let mut schedule = profile.schedule.clone();
 
     theme::tile(theme::SIDEBAR, 20.0).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
@@ -90,8 +94,10 @@ pub fn settings(
         });
     });
 
-    let instance_task = matches!(profile.task_id.as_str(), "abyss" | "climb")
-        || instances.common(&profile.task_id).is_some();
+    let instance_task = matches!(
+        profile.task_id.as_str(),
+        "abyss" | "climb" | "memory_scrolls"
+    ) || instances.common(&profile.task_id).is_some();
     if profile.task_id != "soul_run" && !instance_task {
         theme::card(ui, |ui| {
             theme::field(ui, "运行次数", |ui| {
@@ -149,11 +155,57 @@ pub fn settings(
             instance_settings(ui, &mut instances, profile);
         });
     }
-    if !running
+    let mut cancel_schedule = None;
+    theme::card(ui, |ui| {
+        theme::section(ui, "自动运行计划", true, |ui| {
+            theme::check(
+                ui,
+                &mut schedule.enabled,
+                "任务结束后按间隔自动安排下一次运行",
+            );
+            if schedule.enabled {
+                theme::field(ui, "成功后间隔", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut schedule.success_interval_minutes)
+                            .range(1..=10080)
+                            .suffix(" 分钟"),
+                    );
+                });
+                theme::field(ui, "失败后间隔", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut schedule.failure_interval_minutes)
+                            .range(1..=10080)
+                            .suffix(" 分钟"),
+                    );
+                });
+            }
+            for scheduled in &profile.scheduled_runs {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                let remaining = scheduled.run_at_unix_seconds.saturating_sub(now);
+                ui.horizontal(|ui| {
+                    ui.label(format!(
+                        "{} · {} 分钟后",
+                        scheduled.task_id,
+                        remaining.div_ceil(60)
+                    ));
+                    if ui.small_button("取消").clicked() {
+                        cancel_schedule = Some(scheduled.task_id.clone());
+                    }
+                });
+            }
+        });
+    });
+    if let Some(task_id) = cancel_schedule {
+        ProfileAction::CancelSchedule(profile.id, task_id)
+    } else if !running
         && (repeat_count != profile.repeat_count
             || sougenbi_stage != profile.sougenbi_stage
             || orochi != profile.orochi
-            || instances != profile.instances)
+            || instances != profile.instances
+            || schedule != profile.schedule)
     {
         ProfileAction::Update {
             profile_id: profile.id,
@@ -162,6 +214,7 @@ pub fn settings(
             sougenbi_stage,
             orochi: Box::new(orochi),
             instances: Box::new(instances),
+            schedule,
         }
     } else {
         ProfileAction::None
@@ -191,6 +244,25 @@ fn choose(ui: &mut egui::Ui, label: &str, index: &mut u8, options: &[&str]) {
 
 fn instance_settings(ui: &mut egui::Ui, settings: &mut InstanceSettings, profile: &TaskProfile) {
     let task = profile.task_id.as_str();
+    if task == "memory_scrolls" {
+        let memory = &mut settings.memory_scrolls;
+        theme::section(ui, "记忆绘卷", true, |ui| {
+            theme::field(ui, "目标分卷", |ui| {
+                ui.add(egui::DragValue::new(&mut memory.scroll_number).range(0..=5));
+            });
+            theme::check(ui, &mut memory.auto_contribute, "自动贡献可用碎片");
+            theme::check(
+                ui,
+                &mut memory.auto_finish_exploration,
+                "小绘卷满 50 后安排次日探索",
+            );
+            theme::check(
+                ui,
+                &mut memory.auto_close_exploration,
+                "绘卷完成后停止探索计划",
+            );
+        });
+    }
     if task == "scrolls" {
         let scrolls = &mut settings.scrolls;
         theme::section(ui, "联动规则", true, |ui| {

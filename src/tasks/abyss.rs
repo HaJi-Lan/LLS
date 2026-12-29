@@ -42,6 +42,14 @@ enum Enemy {
 }
 
 impl Enemy {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Boss => "首领",
+            Self::General => "副将",
+            Self::Elite => "精英",
+        }
+    }
+
     fn positions(self) -> &'static [Point] {
         match self {
             Self::Boss => &[Point { x: 720, y: 191 }],
@@ -148,6 +156,7 @@ enum Phase {
     Travel,
     Prepare,
     Fight,
+    Retreat,
     Settle,
     ReturnHome,
 }
@@ -221,7 +230,7 @@ impl AbyssRun {
 
     pub fn recover(&mut self) {
         let now = Instant::now();
-        if matches!(self.phase, Phase::Fight | Phase::Settle) {
+        if matches!(self.phase, Phase::Fight | Phase::Retreat | Phase::Settle) {
             self.record_battle();
         }
         self.next_input = now;
@@ -251,7 +260,10 @@ impl AbyssRun {
             return Ok(Action::Wait);
         }
         let action = self.advance(frame, costumes, read, now)?;
-        if matches!(action, Action::Click(_) | Action::Drag(_, _)) {
+        if matches!(
+            action,
+            Action::Click(_) | Action::ClickWithProgress(..) | Action::Drag(_, _)
+        ) {
             let delay = match self.phase {
                 Phase::Report => 1500,
                 Phase::StartTravel => 3000,
@@ -285,7 +297,10 @@ impl AbyssRun {
                 Phase::StartTravel => "确认前往目标",
                 Phase::Prepare if self.prepare_clicked_at.is_some() => "确认开战",
                 Phase::Prepare => "等待准备界面",
-                Phase::Fight | Phase::Settle => "离开战斗",
+                Phase::Fight if self.settings.timed_combat => "计时结束后识别退出按钮",
+                Phase::Fight => "识别战斗退出按钮",
+                Phase::Retreat => "撤退后尚未返回暗域",
+                Phase::Settle => "战斗结算后尚未返回暗域",
                 Phase::ReturnHome => "返回庭院",
                 Phase::Travel => unreachable!(),
             };
@@ -431,7 +446,7 @@ impl AbyssRun {
                 }
                 Ok(Action::Wait)
             }
-            Phase::Prepare | Phase::Fight | Phase::Settle => {
+            Phase::Prepare | Phase::Fight | Phase::Retreat | Phase::Settle => {
                 self.battle_step(frame, read, now, navigation.is_some() || report)
             }
             Phase::ReturnHome => {
@@ -467,18 +482,18 @@ impl AbyssRun {
             }
             return Ok(Action::Click(point));
         }
-        if in_area && matches!(self.phase, Phase::Fight | Phase::Settle) {
+        if in_area && matches!(self.phase, Phase::Fight | Phase::Retreat | Phase::Settle) {
+            let target = self.targets[self.cursor].0.label();
             self.record_battle();
             self.enter(Phase::Report, now, 45);
-            return Ok(Action::Progress(self.summary()));
+            return Ok(Action::Progress(format!(
+                "{} · {target}战斗结束，已返回暗域",
+                self.summary()
+            )));
         }
-        let exit = find("exit").or_else(|| {
-            if in_area {
-                None
-            } else {
-                self.rules.find_in(frame, "exit", [0, 0, 92, 86])
-            }
-        });
+        let exit = (!in_area)
+            .then(|| themed("exit").or_else(|| self.rules.find_in(frame, "exit", [0, 0, 92, 86])))
+            .flatten();
         let hud = themed("battle_info").is_some() || self.control.battle_hud(frame);
         if self.phase == Phase::Prepare {
             if let Some(point) = find("ensure_button") {
@@ -522,11 +537,16 @@ impl AbyssRun {
             } else {
                 "准备按钮已消失"
             };
+            let target = kind.label();
+            let timing = if self.settings.timed_combat {
+                format!("开始计时 {seconds} 秒")
+            } else {
+                "准备撤退".into()
+            };
             return Ok(Action::Progress(format!(
-                "狭间暗域 · {evidence}，开始战斗计时"
+                "狭间暗域 · {target} · {evidence}，{timing}"
             )));
         }
-        let confirm = find("ui_confirm").or_else(|| find("ensure_button"));
         if self.phase == Phase::Fight && now < self.retreat_at {
             return if hud || exit.is_some() {
                 self.control.battle_input(frame, now, read)
@@ -536,11 +556,34 @@ impl AbyssRun {
         }
         if self.phase == Phase::Fight {
             if let Some(point) = exit {
-                self.enter(Phase::Settle, now, 45);
-                return Ok(Action::Click(point));
+                self.enter(Phase::Retreat, now, 45);
+                let kind = self.targets[self.cursor].0;
+                let target = kind.label();
+                let message = if self.settings.timed_combat {
+                    let seconds = self.settings.combat_seconds[kind as usize];
+                    format!("狭间暗域 · {target}战斗已达 {seconds} 秒，点击退出")
+                } else {
+                    format!("狭间暗域 · {target} · 点击退出")
+                };
+                return Ok(Action::ClickWithProgress(point, message));
             }
+        } else if self.phase == Phase::Retreat {
+            let confirm = find("ui_confirm")
+                .or_else(|| find("ui_confirm_small"))
+                .or_else(|| find("ensure_button"));
+            if let Some(point) = confirm {
+                return Ok(Action::ClickWithProgress(
+                    point,
+                    "狭间暗域 · 确认撤退".into(),
+                ));
+            }
+            return Ok(click(exit));
         } else if self.phase == Phase::Settle {
-            return Ok(click(confirm.or(exit)));
+            return Ok(click(
+                find("ui_confirm")
+                    .or_else(|| find("ensure_button"))
+                    .or(exit),
+            ));
         }
         Ok(Action::Wait)
     }
@@ -805,32 +848,56 @@ mod tests {
         assert_eq!(run.phase, Phase::Fight);
         assert!(matches!(
             run.advance(&exit, &costumes, &mut read, later + Duration::from_secs(5)),
-            Ok(Action::Click(_))
+            Ok(Action::ClickWithProgress(..))
         ));
-        assert_eq!(run.phase, Phase::Settle);
+        assert_eq!(run.phase, Phase::Retreat);
     }
 
     #[test]
     fn holds_timed_combat_then_retreats_and_counts_each_battle_once() {
-        let (mut run, _) = run();
+        let (mut run, costumes) = run();
         run.settings.timed_combat = true;
-        run.settings.combat_seconds[Elite as usize] = 10;
+        run.settings.combat_seconds = [60, 40, 25];
+        run.battle_skin = "11".into();
         let now = Instant::now();
-        let battle = draw(&run, &[("exit", 14, 12)]);
-        let blank = GrayImage::new(1280, 720);
+        let battle = draw(&run, &[("exit_11", 20, 18)]);
+        let confirm = draw(&run, &[("ui_confirm_small", 624, 403)]);
+        let report = draw(&run, &[("abyss_map", 306, 147)]);
         let mut read = |_: &RgbImage, _| Ok(Vec::new());
         run.enter(Phase::Prepare, now, 45);
         assert!(matches!(
-            run.battle_step(&battle, &mut read, now, false),
-            Ok(Action::Progress(_))
+            run.advance(&battle, &costumes, &mut read, now),
+            Ok(Action::Progress(message)) if message.contains("精英") && message.contains("25 秒")
         ));
         assert_eq!(run.phase, Phase::Fight);
         assert!(matches!(
-            run.battle_step(&battle, &mut read, now + Duration::from_secs(10), false),
-            Ok(Action::Click(_))
+            run.advance(
+                &battle,
+                &costumes,
+                &mut read,
+                now + Duration::from_millis(24_999)
+            ),
+            Ok(Action::Wait)
         ));
-        assert_eq!(run.phase, Phase::Settle);
-        run.battle_step(&blank, &mut read, now, true).unwrap();
+        let due = now + Duration::from_secs(25);
+        let exit_point = run.rules.find(&battle, "exit_11").unwrap();
+        assert!(matches!(
+            run.advance(&battle, &costumes, &mut read, due),
+            Ok(Action::ClickWithProgress(point, message))
+                if (point.x, point.y) == (exit_point.x, exit_point.y) && message.contains("点击退出")
+        ));
+        assert_eq!(run.phase, Phase::Retreat);
+        assert_eq!(run.counts, [0; 3]);
+        let confirm_point = run.rules.find(&confirm, "ui_confirm_small").unwrap();
+        assert!(matches!(
+            run.advance(&confirm, &costumes, &mut read, due + Duration::from_secs(1)),
+            Ok(Action::ClickWithProgress(point, message))
+                if (point.x, point.y) == (confirm_point.x, confirm_point.y) && message.contains("确认撤退")
+        ));
+        assert!(matches!(
+            run.advance(&report, &costumes, &mut read, due + Duration::from_secs(2)),
+            Ok(Action::Progress(message)) if message.contains("已返回暗域")
+        ));
         assert_eq!(run.counts, [0, 0, 1]);
         run.recover();
         assert_eq!(run.counts, [0, 0, 1]);

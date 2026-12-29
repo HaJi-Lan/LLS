@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
 use eframe::egui;
@@ -212,7 +212,8 @@ impl LlsApp {
                             .iter()
                             .any(|task| task.id == profile.task_id)
                     });
-                let (task_id, repeat_count, sougenbi_stage, orochi, instances) = source
+                let has_source = source.is_some();
+                let (task_id, repeat_count, sougenbi_stage, orochi, instances, schedule) = source
                     .map(|profile| {
                         (
                             profile.task_id.clone(),
@@ -220,12 +221,14 @@ impl LlsApp {
                             profile.sougenbi_stage,
                             profile.orochi.clone(),
                             profile.instances.clone(),
+                            profile.schedule.clone(),
                         )
                     })
                     .unwrap_or_else(|| {
                         (
                             "soul_run".into(),
                             10,
+                            Default::default(),
                             Default::default(),
                             Default::default(),
                             Default::default(),
@@ -239,7 +242,10 @@ impl LlsApp {
                 if let Some(profile) = self.profiles.get_mut(id) {
                     profile.sougenbi_stage = sougenbi_stage;
                     profile.orochi = orochi;
-                    profile.instances = instances;
+                    profile.schedule = schedule;
+                    if has_source {
+                        profile.instances = instances;
+                    }
                 }
                 self.selected_profile_id = id;
                 self.profiles_changed();
@@ -273,13 +279,18 @@ impl LlsApp {
                 sougenbi_stage,
                 orochi,
                 instances,
+                schedule,
             } => {
                 if let Some(profile) = self.profiles.get_mut(profile_id) {
+                    if profile.task_id != task_id || !schedule.enabled {
+                        profile.scheduled_runs.clear();
+                    }
                     profile.task_id = task_id;
                     profile.repeat_count = repeat_count;
                     profile.sougenbi_stage = sougenbi_stage;
                     profile.orochi = *orochi;
                     profile.instances = *instances;
+                    profile.schedule = schedule;
                     self.profiles_changed();
                 }
             }
@@ -287,10 +298,20 @@ impl LlsApp {
             ui::tasks::ProfileAction::Stop(profile_id) => {
                 let _ = self.runtime.stop(profile_id);
             }
+            ui::tasks::ProfileAction::CancelSchedule(profile_id, task_id) => {
+                if self.profiles.remove_scheduled_run(profile_id, &task_id) {
+                    self.profiles_changed();
+                    self.record_log(profile_id, Level::Info, format!("已取消计划任务 {task_id}"));
+                }
+            }
         }
     }
 
     fn start_profile(&mut self, profile_id: u64) {
+        self.start_profile_task(profile_id, None);
+    }
+
+    fn start_profile_task(&mut self, profile_id: u64, task_override: Option<&str>) -> bool {
         let Some(profile) = self
             .profiles
             .profiles()
@@ -298,24 +319,28 @@ impl LlsApp {
             .find(|profile| profile.id == profile_id)
             .cloned()
         else {
-            return;
+            return false;
         };
+        let mut profile = profile;
+        if let Some(task_id) = task_override {
+            profile.task_id = task_id.to_owned();
+        }
         let Some(target_id) = self
             .connections
             .bound_target(&self.profiles, profile_id)
             .cloned()
         else {
             self.report_start_error(profile_id, "请先为任务配置绑定目标".into());
-            return;
+            return false;
         };
         if let Err(message) = profile.instances.validate(&profile.task_id) {
             self.report_start_error(profile_id, message.into());
-            return;
+            return false;
         }
         if profile.task_id == "soul_run" {
             if let Err(message) = profile.orochi.validate() {
                 self.report_start_error(profile_id, message.into());
-                return;
+                return false;
             }
         }
         let Some(task) = self
@@ -325,13 +350,13 @@ impl LlsApp {
             .cloned()
         else {
             self.report_start_error(profile_id, "所选任务不可用".into());
-            return;
+            return false;
         };
         let session = match self.connections.connect(&target_id) {
             Ok(session) => session,
             Err(error) => {
                 self.report_start_error(profile_id, error.message);
-                return;
+                return false;
             }
         };
         let config = self.global_config.clone();
@@ -340,8 +365,12 @@ impl LlsApp {
                 self.status_by_profile.insert(profile_id, "准备任务".into());
                 self.record_log(profile_id, Level::Info, "任务已启动".into());
                 self.message = None;
+                true
             }
-            Err(error) => self.report_start_error(profile_id, format!("无法启动任务：{error:?}")),
+            Err(error) => {
+                self.report_start_error(profile_id, format!("无法启动任务：{error:?}"));
+                false
+            }
         }
     }
 
@@ -371,7 +400,99 @@ impl LlsApp {
 
     fn poll_runtime(&mut self) {
         for event in self.runtime.poll() {
+            self.schedule_after_terminal_event(&event);
             self.record_event(event);
+        }
+        self.start_due_runs();
+    }
+
+    fn schedule_after_terminal_event(&mut self, event: &runtime::RunEvent) {
+        let (interval_minutes, task_id) = match &event.kind {
+            runtime::RunEventKind::Finished(message) if message != "任务已停止" => {
+                let Some(profile) = self
+                    .profiles
+                    .profiles()
+                    .iter()
+                    .find(|profile| profile.id == event.profile_id)
+                else {
+                    return;
+                };
+                if !profile.schedule.enabled {
+                    return;
+                }
+                (
+                    profile.schedule.success_interval_minutes,
+                    profile.task_id.clone(),
+                )
+            }
+            runtime::RunEventKind::Failed(_) => {
+                let Some(profile) = self
+                    .profiles
+                    .profiles()
+                    .iter()
+                    .find(|profile| profile.id == event.profile_id)
+                else {
+                    return;
+                };
+                if !profile.schedule.enabled {
+                    return;
+                }
+                (
+                    profile.schedule.failure_interval_minutes,
+                    profile.task_id.clone(),
+                )
+            }
+            _ => return,
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let run_at = now.saturating_add(u64::from(interval_minutes) * 60);
+        self.profiles
+            .schedule(event.profile_id, task_id.clone(), run_at);
+        self.profiles_changed();
+        self.record_log(
+            event.profile_id,
+            Level::Info,
+            format!("已安排 {task_id} 在 {interval_minutes} 分钟后运行"),
+        );
+    }
+
+    fn start_due_runs(&mut self) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        for (profile_id, scheduled) in self.profiles.due_runs(now) {
+            if self.runtime.is_running(profile_id) {
+                continue;
+            }
+            let is_bound = self
+                .profiles
+                .profiles()
+                .iter()
+                .find(|profile| profile.id == profile_id)
+                .and_then(|profile| profile.target.as_ref())
+                .is_some_and(|target| {
+                    self.connections
+                        .candidates()
+                        .iter()
+                        .any(|candidate| &candidate.id == target)
+                });
+            if !is_bound {
+                continue;
+            }
+            if self.start_profile_task(profile_id, Some(&scheduled.task_id)) {
+                self.profiles
+                    .remove_scheduled_run(profile_id, &scheduled.task_id);
+                self.profiles_changed();
+            } else {
+                let retry_at = now.saturating_add(60);
+                self.profiles
+                    .schedule(profile_id, scheduled.task_id, retry_at);
+                self.profiles_changed();
+            }
         }
     }
 
@@ -584,6 +705,7 @@ impl eframe::App for LlsApp {
                 sougenbi_stage: profile.sougenbi_stage,
                 orochi: Box::new(profile.orochi.clone()),
                 instances: Box::new(profile.instances.clone()),
+                schedule: profile.schedule.clone(),
             };
         }
 

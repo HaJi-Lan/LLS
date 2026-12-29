@@ -93,6 +93,7 @@ impl ExplorationSettings {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScrollSettings {
+    pub raid_max_battles: Option<u32>,
     pub enabled: bool,
     pub minutes: u32,
     pub ticket_threshold: u8,
@@ -102,6 +103,7 @@ pub struct ScrollSettings {
 impl Default for ScrollSettings {
     fn default() -> Self {
         Self {
+            raid_max_battles: None,
             enabled: true,
             minutes: 270,
             ticket_threshold: 25,
@@ -115,8 +117,11 @@ impl ScrollSettings {
         if !self.enabled {
             return Err("请先启用探索与突破联动");
         }
-        if !(1..=10080).contains(&self.minutes) || self.ticket_threshold > 30 {
-            return Err("绘卷总时长或突破券切换门槛无效");
+        if !(1..=10080).contains(&self.minutes)
+            || self.ticket_threshold > 30
+            || !(1..=30).contains(&self.raid_max_battles.unwrap_or(30))
+        {
+            return Err("绘卷总时长、突破次数或突破券切换门槛无效");
         }
         Ok(())
     }

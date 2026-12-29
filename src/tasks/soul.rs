@@ -148,24 +148,24 @@ impl SoulRun {
             "goryou" => Dungeon::Goryou(goryou_stage(settings.goryou.stage)),
             "raid" => Dungeon::Raid,
             "exploration" => Dungeon::Exploration,
-            "scrolls" => Dungeon::Exploration,
+            "scrolls" | "memory_scrolls" => Dungeon::Exploration,
             _ => return Ok(None),
         };
         let bondling = matches!(dungeon, Dungeon::Bondling)
-            .then(|| BondlingRun::new(settings.bondling.clone(), limit));
+            .then(|| BondlingRun::new(settings.bondling.clone()));
         let active_task = match dungeon {
             Dungeon::Raid => "raid",
             Dungeon::Exploration => "exploration",
             _ => task,
         };
         let mut control = settings.common(active_task).unwrap_or(orochi).clone();
-        if task == "scrolls" {
+        if matches!(task, "scrolls" | "memory_scrolls") {
             control.dungeon.limit_time = false;
             if matches!(dungeon, Dungeon::Exploration) {
                 control.dungeon.limit_count = false;
             }
         }
-        let cycle = (task == "scrolls").then(|| ScrollCycle {
+        let cycle = matches!(task, "scrolls" | "memory_scrolls").then(|| ScrollCycle {
             settings: settings.clone(),
             until: Instant::now() + Duration::from_secs(u64::from(settings.scrolls.minutes) * 60),
         });
@@ -195,16 +195,19 @@ impl SoulRun {
             .transpose()?;
         let limit = if matches!(dungeon, Dungeon::Raid) {
             settings.raid.max_battles
-        } else if controlled && !control.dungeon.limit_count {
-            u32::MAX
         } else if let Some(bondling) = &bondling {
             bondling.phase_limit()
-        } else if matches!(dungeon, Dungeon::Exploration) && settings.exploration.max_battles == 0 {
+        } else if controlled && !control.dungeon.limit_count {
             u32::MAX
-        } else if matches!(dungeon, Dungeon::Exploration) {
-            settings.exploration.max_battles
         } else {
-            limit
+            match dungeon {
+                Dungeon::Sougenbi(_) => settings.sougenbi.max_battles.unwrap_or(10),
+                Dungeon::Evo(_) => settings.evo.max_battles.unwrap_or(10),
+                Dungeon::Goryou(_) => settings.goryou.max_battles.unwrap_or(10),
+                Dungeon::Exploration if settings.exploration.max_battles == 0 => u32::MAX,
+                Dungeon::Exploration => settings.exploration.max_battles,
+                _ => limit,
+            }
         };
         let orochi = controlled
             .then(|| {
@@ -647,16 +650,18 @@ impl SoulRun {
                 if matches!(self.dungeon, Dungeon::Goryou(_)) {
                     self.tickets.previous = self.outstanding_ticket.take();
                 }
-                if let Some(bondling) = &mut self.bondling {
-                    bondling.after_battle();
-                }
-                let progress = self.record_settlement(counted && retreat.is_none(), outcome, now);
+                let ended_retreat_with_win = interrupted_retreat.is_some() && outcome;
+                let progress = self.record_settlement(
+                    counted && retreat.is_none() && !ended_retreat_with_win,
+                    outcome,
+                    now,
+                );
                 let progress = retreat.map_or(progress, |attempt| {
                     format!("个人突破 · 首个结界已撤退 {attempt}/4 次")
                 });
                 if let Some(attempt) = interrupted_retreat.filter(|_| outcome) {
                     return Ok(Action::Progress(format!(
-                        "个人突破 · 第 {attempt}/4 次撤退期间战斗已获胜，结束本轮退四 · {progress}"
+                        "个人突破 · 第 {attempt}/4 次撤退期间战斗已获胜，结束本轮退四 · 不计入正常挑战次数"
                     )));
                 }
                 return Ok(Action::Progress(progress));
@@ -1140,6 +1145,17 @@ impl SoulRun {
                         self.deadline = now + Duration::from_secs(30);
                     }
                 }
+                if self.bondling.is_some() {
+                    let message = if find("ball_fire").is_some() {
+                        "发起结契挑战"
+                    } else {
+                        "发起契灵探查"
+                    };
+                    return Ok(self.delay_action(
+                        Action::ClickWithProgress(point, message.into()),
+                        Duration::from_secs(2),
+                    ));
+                }
                 return Ok(self.click(point, Duration::from_secs(2)));
             }
             return Ok(Action::Wait);
@@ -1296,10 +1312,37 @@ impl SoulRun {
 
     fn record_settlement(&mut self, counted: bool, outcome: bool, now: Instant) -> String {
         self.reset_after_battle(now);
+        let bondling_progress = self.bondling.as_mut().map(|bondling| {
+            let count_label = if bondling.has_handoff() {
+                "带队进度"
+            } else {
+                "挑战进度"
+            };
+            let progress = if bondling.is_capture() {
+                match bondling.capture_result() {
+                    Some(true) => "结契成功",
+                    Some(false) => "结契未成功",
+                    None => "结契流程已结束",
+                }
+            } else {
+                "探查战斗已结算"
+            };
+            bondling.after_battle();
+            (progress, count_label)
+        });
         if counted {
             self.completed += 1;
             self.phase_completed += 1;
             self.wins += u32::from(outcome);
+            if let Some((progress, count_label)) = bondling_progress {
+                if self.limit == u32::MAX {
+                    return format!("契灵之境 · {progress}");
+                }
+                return format!(
+                    "契灵之境 · {progress} · {count_label} {}/{} 场",
+                    self.phase_completed, self.limit
+                );
+            }
             if self.limit == u32::MAX {
                 format!("已结算 {} 场，胜利 {} 场", self.completed, self.wins)
             } else {
@@ -1465,7 +1508,7 @@ impl SoulRun {
         };
         control.dungeon.limit_time = false;
         self.limit = if next_raid {
-            settings.raid.max_battles
+            settings.scrolls.raid_max_battles.unwrap_or(30)
         } else {
             u32::MAX
         };
@@ -1510,6 +1553,9 @@ impl SoulRun {
     }
 
     fn done(&self, reason: &str) -> Action {
+        if matches!(self.dungeon, Dungeon::Bondling) {
+            return Action::Done(format!("契灵之境 · {reason}"));
+        }
         Action::Done(format!(
             "{reason}，共结算 {} 场，胜利 {} 场",
             self.completed, self.wins
@@ -1668,6 +1714,124 @@ mod tests {
         assert!(
             matches!(step(&battle), Action::Progress(message) if message.contains("已识别开战"))
         );
+        assert_eq!(run.completed, 0);
+    }
+
+    #[test]
+    fn raid_win_during_retreat_ends_retreat_without_counting_a_normal_attack() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let mut run = SoulRun::new(
+            "raid",
+            SougenbiStage::default(),
+            1,
+            &config,
+            &BattleTaskSettings::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let list = draw(&run, &[("rr_person", 1203, 236), ("medal_5", 240, 198)]);
+        let selected = draw(&run, &[("rr_person", 1203, 236), ("fire", 380, 220)]);
+        let battle = draw(
+            &run,
+            &[("raid_battle_info_11", 295, 16), ("raid_exit_11", 20, 18)],
+        );
+        let confirm = draw(&run, &[("ui_confirm_samll", 570, 400)]);
+        let victory = draw(&run, &[("win", 413, 124)]);
+        let mut tickets = |_: &RgbImage, _: ReadMode| {
+            Ok(vec![TextLine {
+                text: "10/30".into(),
+                center: Point { x: 40, y: 20 },
+            }])
+        };
+        let mut step = |frame| {
+            run.next_input = Instant::now();
+            run.step(frame, &costumes, &mut tickets).unwrap()
+        };
+
+        assert!(matches!(step(&list), Action::Click(_)));
+        assert!(
+            matches!(step(&selected), Action::ClickWithProgress(_, message)
+            if message.contains("第 1/4 次撤退"))
+        );
+        assert!(matches!(step(&selected), Action::Wait));
+        assert!(matches!(step(&battle), Action::Click(_)));
+        assert!(
+            matches!(step(&confirm), Action::ClickWithProgress(_, message)
+            if message.contains("撤退确认"))
+        );
+        assert!(matches!(step(&victory), Action::Click(_)));
+        assert!(matches!(step(&list), Action::Progress(message)
+            if message.contains("撤退期间战斗已获胜")
+                && message.contains("不计入正常挑战次数")));
+
+        assert_eq!(run.completed, 0);
+        assert_eq!(run.phase_completed, 0);
+        assert_eq!(run.wins, 0);
+    }
+
+    #[test]
+    fn raid_unlocks_a_detected_frog_slot_before_challenging_it() {
+        let config = GlobalConfig::default();
+        let mut settings = InstanceSettings::default();
+        settings.raid.common.battle.lock_team = true;
+        let mut run = SoulRun::with_instances(
+            "raid",
+            SougenbiStage::default(),
+            1,
+            &config,
+            &BattleTaskSettings::default(),
+            &settings,
+        )
+        .unwrap()
+        .unwrap();
+        let list = draw(
+            &run,
+            &[
+                ("rr_person", 1203, 236),
+                ("frog_medal", 912, 12),
+                ("medal_4", 240, 430),
+            ],
+        );
+        let selected = draw(
+            &run,
+            &[
+                ("rr_person", 1203, 236),
+                ("fire", 380, 220),
+                ("lock", 818, 579),
+            ],
+        );
+        let unlocked = draw(
+            &run,
+            &[
+                ("rr_person", 1203, 236),
+                ("fire", 380, 220),
+                ("unlock", 818, 579),
+            ],
+        );
+        let mut read = |crop: &RgbImage, _: ReadMode| {
+            let text = if crop.width() < 50 { "20" } else { "10/30" };
+            Ok(vec![TextLine {
+                text: text.into(),
+                center: Point { x: 20, y: 20 },
+            }])
+        };
+        let templates = &run.templates;
+        let raid = run.raid.as_mut().unwrap();
+        assert!(matches!(
+            raid.step(&list, templates, &mut read),
+            Ok(RaidAction::Input(Action::Click(_)))
+        ));
+        let expected_lock = templates.find(&selected, "lock").unwrap();
+        assert!(matches!(
+            raid.step(&selected, templates, &mut read),
+            Ok(RaidAction::Input(Action::Click(point)))
+                if (point.x, point.y) == (expected_lock.x, expected_lock.y)
+        ));
+        assert!(matches!(
+            raid.step(&unlocked, templates, &mut read),
+            Ok(RaidAction::Start(_))
+        ));
         assert_eq!(run.completed, 0);
     }
 
@@ -2016,5 +2180,74 @@ mod tests {
         ));
         assert!(matches!(step(&reward), Action::Click(_)));
         assert!(matches!(step(&room), Action::Progress(message) if message.contains("2/2")));
+    }
+
+    #[test]
+    fn challenge_limits_are_task_specific_and_bondling_ignores_legacy_limits() {
+        let config = GlobalConfig::default();
+        let orochi = BattleTaskSettings::default();
+        let mut settings = InstanceSettings::default();
+        settings.migrate_repeat_count(18);
+        settings.sougenbi.max_battles = Some(24);
+        settings.evo.max_battles = Some(6);
+        settings.goryou.max_battles = Some(12);
+        settings.bondling.common.dungeon.limit_count = true;
+        settings.bondling.common.dungeon.limit_time = true;
+        let open = |task| {
+            SoulRun::with_instances(
+                task,
+                SougenbiStage::default(),
+                32,
+                &config,
+                &orochi,
+                &settings,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        assert_eq!(open("soul_run").limit, 32);
+        assert_eq!(open("sougenbi").limit, 24);
+        assert_eq!(open("evo").limit, 6);
+        assert_eq!(open("goryou").limit, 12);
+        let mut bondling = open("bondling");
+        assert_eq!(bondling.limit, u32::MAX);
+        assert!(!bondling.orochi.as_ref().unwrap().config.dungeon.limit_time);
+        assert_eq!(
+            bondling.record_settlement(true, true, Instant::now()),
+            "契灵之境 · 探查战斗已结算"
+        );
+    }
+
+    #[test]
+    fn bondling_stops_after_the_configured_number_of_settlements() {
+        let config = GlobalConfig::default();
+        let costumes = CostumeDetector::new(&config).unwrap();
+        let mut settings = InstanceSettings::default();
+        settings.bondling.max_battles = Some(2);
+        let mut run = SoulRun::with_instances(
+            "bondling",
+            SougenbiStage::default(),
+            18,
+            &config,
+            &BattleTaskSettings::default(),
+            &settings,
+        )
+        .unwrap()
+        .unwrap();
+
+        let now = Instant::now();
+        run.record_settlement(false, true, now);
+        assert_eq!(run.phase_completed, 0);
+        assert!(run
+            .record_settlement(true, false, now)
+            .ends_with("挑战进度 1/2 场"));
+        assert!(run
+            .record_settlement(true, true, now)
+            .ends_with("挑战进度 2/2 场"));
+        assert!(matches!(
+            run.step(&GrayImage::new(1280, 720), &costumes, |_, _| unreachable!()),
+            Ok(Action::Wait | Action::Done(_))
+        ));
+        assert_eq!(run.stop_reason.as_deref(), Some("已达到设置的次数"));
     }
 }

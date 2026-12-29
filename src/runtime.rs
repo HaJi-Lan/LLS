@@ -5,11 +5,11 @@ use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::connections::{TargetId, TargetSession};
+use crate::connections::{Point, TargetId, TargetSession};
 use crate::logs::screenshots::ErrorScreenshots;
 use crate::profiles::TaskProfile;
 use crate::tasks::{
-    TaskDefinition, abyss::AbyssRun, climb::ClimbRun, common::Action, soul::SoulRun,
+    abyss::AbyssRun, climb::ClimbRun, common::Action, soul::SoulRun, TaskDefinition,
 };
 use crate::{
     costume::CostumeDetector,
@@ -388,10 +388,8 @@ fn monitor(
                 if cancelled() {
                     break;
                 }
-                session
-                    .pointer(&[vision::frame_point(point, &frame)])
-                    .map_err(|error| error.message)?;
-                log(message.into());
+                let point = vision::frame_point(point, &frame);
+                log(send_pointer(session, &[point], Some(message))?);
                 next_popup = Instant::now() + Duration::from_millis(800);
                 wait_for_next_frame(Duration::from_millis(300), cancellation);
                 continue;
@@ -440,12 +438,12 @@ fn monitor(
                     if cancelled() {
                         break;
                     }
-                    session
-                        .pointer(&[vision::frame_point(point, &frame)])
-                        .map_err(|error| error.message)?;
-                    if let Action::ClickWithProgress(_, message) = action {
-                        log(message);
-                    }
+                    let description = match &action {
+                        Action::ClickWithProgress(_, message) => Some(message.as_str()),
+                        _ => None,
+                    };
+                    let point = vision::frame_point(point, &frame);
+                    log(send_pointer(session, &[point], description)?);
                 }
                 Action::Drag(start, end) => {
                     if cancelled() {
@@ -456,20 +454,41 @@ fn monitor(
                             (from * (11 - index as u32) + to * index as u32) / 11
                         };
                         vision::frame_point(
-                            crate::connections::Point {
+                            Point {
                                 x: interpolate(start.x, end.x),
                                 y: interpolate(start.y, end.y),
                             },
                             &frame,
                         )
                     });
-                    session.pointer(&points).map_err(|error| error.message)?;
+                    log(send_pointer(session, &points, None)?);
                 }
             }
         }
         wait_for_next_frame(Duration::from_millis(350), cancellation);
     }
     Ok(())
+}
+
+fn send_pointer(
+    session: &mut dyn TargetSession,
+    points: &[Point],
+    description: Option<&str>,
+) -> Result<String, String> {
+    let position = |point: &Point| format!("({}, {})", point.x, point.y);
+    let operation = match points {
+        [point] => format!("点击 {}", position(point)),
+        [start, .., end] => format!("拖动 {} → {}", position(start), position(end)),
+        [] => return Err("输入操作没有坐标".into()),
+    };
+    let step = match description {
+        Some(description) => format!("{description} · {operation}"),
+        None => operation,
+    };
+    session
+        .pointer(points)
+        .map_err(|error| format!("{step}失败：{}", error.message))?;
+    Ok(step)
 }
 
 fn with_ocr<T>(
@@ -512,8 +531,8 @@ fn wait_for_next_frame(delay: Duration, cancellation: &AtomicBool) {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use super::{RunEventKind, RunRegistry, StartError, StopError, with_ocr};
-    use crate::connections::{ConnectionError, TargetSession};
+    use super::{send_pointer, with_ocr, RunEventKind, RunRegistry, StartError, StopError};
+    use crate::connections::{ConnectionError, Point, TargetSession};
     use crate::global_config::GlobalConfig;
     use crate::profiles::TaskProfile;
     use crate::tasks::TaskDefinition;
@@ -523,6 +542,10 @@ mod tests {
     }
 
     impl TargetSession for FakeSession {
+        fn pointer(&mut self, _: &[Point]) -> Result<(), ConnectionError> {
+            self.check_available()
+        }
+
         fn screenshot(&mut self) -> Result<crate::connections::PreviewImage, ConnectionError> {
             std::thread::sleep(std::time::Duration::from_millis(100));
             Err(ConnectionError::new("fixture has no frame"))
@@ -539,6 +562,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pointer_steps_report_coordinates_and_preserve_operation_context() {
+        let mut session = FakeSession { available: true };
+        let start = Point { x: 10, y: 20 };
+        let end = Point { x: 30, y: 45 };
+        assert_eq!(
+            send_pointer(&mut session, &[start], None).unwrap(),
+            "点击 (10, 20)"
+        );
+        assert_eq!(
+            send_pointer(&mut session, &[start], Some("选择契灵")).unwrap(),
+            "选择契灵 · 点击 (10, 20)"
+        );
+        assert_eq!(
+            send_pointer(&mut session, &[start, end], None).unwrap(),
+            "拖动 (10, 20) → (30, 45)"
+        );
+        session.available = false;
+        assert_eq!(
+            send_pointer(&mut session, &[start], None).unwrap_err(),
+            "点击 (10, 20)失败：target offline"
+        );
+    }
+
     fn profile(id: u64) -> TaskProfile {
         TaskProfile {
             id,
@@ -549,6 +596,8 @@ mod tests {
             sougenbi_stage: Default::default(),
             orochi: Default::default(),
             instances: Default::default(),
+            scheduled_runs: Vec::new(),
+            schedule: Default::default(),
         }
     }
 
@@ -592,15 +641,13 @@ mod tests {
             .unwrap();
 
         assert!(shared_ocr.ptr_eq(&registry.ocr));
-        assert!(
-            registry
-                .ocr
-                .upgrade()
-                .unwrap()
-                .try_lock()
-                .unwrap()
-                .is_none()
-        );
+        assert!(registry
+            .ocr
+            .upgrade()
+            .unwrap()
+            .try_lock()
+            .unwrap()
+            .is_none());
         assert!(registry.is_running(1));
         assert!(registry.is_running(2));
         assert_eq!(
